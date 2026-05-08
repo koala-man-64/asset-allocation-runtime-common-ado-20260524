@@ -1,0 +1,125 @@
+name: runtime-common-release-$(Date:yyyyMMdd)$(Rev:.r)
+
+trigger: none
+pr: none
+
+pool:
+  vmImage: ubuntu-latest
+
+variables:
+  AZURE_ARTIFACTS_FEED: asset-allocation-packages
+  AZURE_ARTIFACTS_PROJECT_FEED: AdaptiveAssetAllocation/asset-allocation-packages
+  PYTHON_VERSION: "3.14"
+
+resources:
+  pipelines:
+    - pipeline: contractsRelease
+      source: asset-allocation-contracts-release
+      trigger:
+        branches:
+          include:
+            - main
+
+stages:
+  - stage: Release
+    displayName: Publish runtime-common package
+    condition: eq(variables['Build.SourceBranch'], 'refs/heads/main')
+    jobs:
+      - deployment: PublishRuntimeCommon
+        displayName: Publish runtime-common to Azure Artifacts
+        environment: prod-package-release
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+                  fetchDepth: 0
+
+                - task: UsePythonVersion@0
+                  inputs:
+                    versionSpec: "$(PYTHON_VERSION)"
+
+                - task: PipAuthenticate@1
+                  inputs:
+                    artifactFeeds: "$(AZURE_ARTIFACTS_PROJECT_FEED)"
+                    onlyAddExtraIndex: true
+
+                - script: |
+                    set -euo pipefail
+                    python -m pip install --upgrade pip
+                    python -m pip install build pytest ruff twine
+                    python -m pip install -e "python[test]"
+                    python scripts/verify_pinned_dependency.py --package asset-allocation-contracts --mode published
+                    python -m ruff check python tests
+                    python -m pytest tests/python -q
+                  displayName: Release validation
+
+                - script: |
+                    set -euo pipefail
+                    mkdir -p artifacts/python
+                    python -m build python --sdist --wheel --outdir artifacts/python
+                    python -m twine check artifacts/python/*
+                    python scripts/verify_pinned_dependency.py --package asset-allocation-contracts --distribution-dir artifacts/python
+                  displayName: Build Python distributions
+
+                - task: TwineAuthenticate@1
+                  inputs:
+                    artifactFeed: "$(AZURE_ARTIFACTS_PROJECT_FEED)"
+
+                - script: |
+                    set -euo pipefail
+                    python -m twine upload -r "$(AZURE_ARTIFACTS_FEED)" --config-file "$(PYPIRC_PATH)" artifacts/python/*
+                  displayName: Publish Python package to Azure Artifacts
+
+                - script: |
+                    set -euo pipefail
+                    python - <<'PY'
+                    import hashlib
+                    import json
+                    import os
+                    import tomllib
+                    from pathlib import Path
+
+                    pyproject = tomllib.loads(Path("python/pyproject.toml").read_text(encoding="utf-8"))
+                    runtime_common_version = pyproject["project"]["version"]
+                    contracts_version = next(
+                        dep.split("==", 1)[1]
+                        for dep in pyproject["project"]["dependencies"]
+                        if dep.startswith("asset-allocation-contracts==")
+                    )
+                    artifact_paths = sorted(p for p in Path("artifacts/python").glob("*") if p.is_file())
+                    artifact_hashes = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in artifact_paths}
+                    artifact_uri = (
+                        f"{os.environ['SYSTEM_COLLECTIONURI']}{os.environ['SYSTEM_TEAMPROJECT']}"
+                        f"/_build/results?buildId={os.environ['BUILD_BUILDID']}&view=artifacts&type=publishedArtifacts"
+                    )
+                    manifest = {
+                        "schema_version": 1,
+                        "ci_provider": "azure-devops",
+                        "repo": "asset-allocation-runtime-common",
+                        "source_repo": os.environ["BUILD_REPOSITORY_NAME"],
+                        "source_sha": os.environ["BUILD_SOURCEVERSION"],
+                        "build_id": os.environ["BUILD_BUILDID"],
+                        "pipeline_definition_id": os.environ["BUILD_DEFINITIONID"],
+                        "run_id": os.environ["BUILD_BUILDID"],
+                        "run_attempt": os.environ["BUILD_BUILDNUMBER"],
+                        "artifact_uri": artifact_uri,
+                        "artifact_kind": "python-package",
+                        "artifact_ref": [p.name for p in artifact_paths],
+                        "artifact_hashes": artifact_hashes,
+                        "package_version": runtime_common_version,
+                        "version_matrix": {
+                            "contracts": contracts_version,
+                            "runtime_common": runtime_common_version,
+                            "control_plane": None,
+                            "jobs": None,
+                            "ui": None,
+                        },
+                    }
+                    Path("artifacts/release-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+                    PY
+                  displayName: Write release manifest
+
+                - publish: artifacts
+                  artifact: runtime-common-release
+                  displayName: Publish retained release manifest and package

@@ -1,0 +1,64 @@
+name: runtime-common-security-$(Date:yyyyMMdd)$(Rev:.r)
+
+trigger:
+  branches:
+    include:
+      - main
+
+pr:
+  branches:
+    include:
+      - main
+
+schedules:
+  - cron: "30 8 * * 1"
+    displayName: Weekly runtime-common security scan
+    branches:
+      include:
+        - main
+    always: true
+
+pool:
+  vmImage: ubuntu-latest
+
+variables:
+  AZURE_ARTIFACTS_PROJECT_FEED: AdaptiveAssetAllocation/asset-allocation-packages
+  PYTHON_VERSION: "3.14"
+
+stages:
+  - stage: Security
+    displayName: Security scans
+    jobs:
+      - job: PythonAudit
+        displayName: Python dependency audit
+        steps:
+          - checkout: self
+
+          - task: UsePythonVersion@0
+            inputs:
+              versionSpec: "$(PYTHON_VERSION)"
+
+          - task: PipAuthenticate@1
+            inputs:
+              artifactFeeds: "$(AZURE_ARTIFACTS_PROJECT_FEED)"
+              onlyAddExtraIndex: true
+
+          - script: |
+              set -euo pipefail
+              python -m pip install --upgrade pip
+              python -m pip install pip-audit
+              python scripts/verify_pinned_dependency.py --package asset-allocation-contracts --mode published
+              mkdir -p artifacts
+              python - <<'PY' > artifacts/requirements-runtime.txt
+              import tomllib
+              from pathlib import Path
+              pyproject = tomllib.loads(Path("python/pyproject.toml").read_text(encoding="utf-8"))
+              print("\n".join(pyproject["project"]["dependencies"]))
+              PY
+              pip-audit -r artifacts/requirements-runtime.txt --format json -o artifacts/pip-audit-runtime.json || true
+              pip-audit --strict -r artifacts/requirements-runtime.txt
+            displayName: Run pip-audit
+
+          - publish: artifacts
+            artifact: runtime-common-security
+            condition: always()

@@ -48,7 +48,7 @@ Write `.env.github` interactively:
 Sync the documented variables and secrets to the current repository:
 
 ```powershell
-.\scripts\sync-all-to-github.ps1
+.\scripts\sync-all-to-azure-devops.ps1
 ```
 
 Use `-DryRun` on either script to preview actions without writing the local file or changing GitHub settings.

@@ -1,0 +1,62 @@
+name: runtime-common-ci-$(Date:yyyyMMdd)$(Rev:.r)
+
+trigger:
+  branches:
+    include:
+      - main
+
+pr:
+  branches:
+    include:
+      - main
+
+pool:
+  vmImage: ubuntu-latest
+
+variables:
+  AZURE_ARTIFACTS_PROJECT_FEED: AdaptiveAssetAllocation/asset-allocation-packages
+  PYTHON_VERSION: "3.14"
+
+stages:
+  - stage: Validate
+    displayName: Validate runtime-common
+    jobs:
+      - job: Python
+        displayName: Python quality and tests
+        steps:
+          - checkout: self
+            fetchDepth: 0
+
+          - task: UsePythonVersion@0
+            inputs:
+              versionSpec: "$(PYTHON_VERSION)"
+
+          - task: PipAuthenticate@1
+            inputs:
+              artifactFeeds: "$(AZURE_ARTIFACTS_PROJECT_FEED)"
+              onlyAddExtraIndex: true
+
+          - script: |
+              set -euo pipefail
+              python -m pip install --upgrade pip
+              python -m pip install build pytest ruff
+              python -m pip install -e "python[test]"
+            displayName: Install dependencies
+
+          - script: |
+              set -euo pipefail
+              python scripts/verify_pinned_dependency.py --package asset-allocation-contracts --mode published
+              python -m ruff check python tests
+              python -m pytest tests/python -q
+            displayName: Validate package and tests
+
+          - script: |
+              set -euo pipefail
+              mkdir -p artifacts/python
+              python -m build python --sdist --wheel --outdir artifacts/python
+              python scripts/verify_pinned_dependency.py --package asset-allocation-contracts --distribution-dir artifacts/python
+            displayName: Build and verify wheel metadata
+
+          - publish: artifacts/python
+            artifact: runtime-common-python-dist
+            displayName: Publish Python build artifact
