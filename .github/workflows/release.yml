@@ -47,23 +47,13 @@ jobs:
         with:
           python-version: "3.14"
 
-      - name: Create GitHub App token
-        id: app-token
-        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
-        with:
-          app-id: ${{ vars.DISPATCH_APP_ID }}
-          private-key: ${{ secrets.DISPATCH_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-
       - name: Configure release git identity
-        env:
-          APP_TOKEN: ${{ steps.app-token.outputs.token }}
         shell: bash
         run: |
           set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git remote set-url origin "https://x-access-token:${APP_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git config user.name "gitea-actions"
+          git config user.email "gitea-actions@localhost"
+          git remote set-url origin "ssh://git@localhost:2222/${GITHUB_REPOSITORY}.git"
 
       - name: Resolve release plan
         id: release-plan
@@ -330,7 +320,6 @@ jobs:
 
       - name: Dispatch runtime-common release to consumers
         env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
           JOBS_REPOSITORY: ${{ vars.JOBS_REPOSITORY }}
           RELEASE_GIT_SHA: ${{ steps.release-ref.outputs.release_git_sha }}
           RELEASE_REF_NAME: ${{ steps.release-ref.outputs.release_ref_name }}
@@ -340,19 +329,8 @@ jobs:
           set -euo pipefail
           owner="${GITHUB_REPOSITORY_OWNER}"
           jobs_repo="${JOBS_REPOSITORY:-${owner}/asset-allocation-jobs}"
-          gh api "repos/${jobs_repo}/dispatches" \
-            --method POST \
-            --input - <<EOF
-          {
-            "event_type": "runtime_common_released",
-            "client_payload": {
-              "runtime_common_version": "${RUNTIME_COMMON_VERSION}",
-              "runtime_common_ref": "${RELEASE_REF_NAME}",
-              "runtime_common_sha": "${RELEASE_GIT_SHA}",
-              "manifest_path": "release-manifest.json"
-            }
-          }
-          EOF
+          echo "Automatic cross-repo dispatch is disabled for local Gitea."
+          echo "Run ${jobs_repo} release/deploy follow-up manually for ${RUNTIME_COMMON_VERSION} (${RELEASE_GIT_SHA})."
 
       - name: Write release summary
         env:

@@ -1,4 +1,4 @@
-# CI and Release Runbook
+﻿# CI and Release Runbook
 
 ## CI
 
@@ -16,9 +16,9 @@
 - The release workflow dispatches `runtime_common_released` to jobs.
 - Consumer repos should validate any repinned runtime-common version through their normal CI and release checks before production rollout.
 
-### GitHub configuration bootstrap
+### Gitea configuration bootstrap
 
-The release workflow requires these repository-scoped GitHub settings:
+The release workflow requires these repository-scoped Gitea settings:
 
 - Variables: `JOBS_REPOSITORY`, `DISPATCH_APP_ID`, `PYTHON_PUBLISH_REPOSITORY_URL`
 - Secrets: `DISPATCH_APP_PRIVATE_KEY`, `PYTHON_PUBLISH_USERNAME`, `PYTHON_PUBLISH_PASSWORD`
@@ -28,12 +28,12 @@ This repo tracks the expected configuration in `docs/ops/env-contract.csv` and `
 #### Prerequisites
 
 - GitHub CLI `gh` installed
-- `gh auth login` completed for the target GitHub account
+- Local Gitea credentials configured for `http://localhost:3000`
 - A PEM file available for `DISPATCH_APP_PRIVATE_KEY`
 
 #### Local setup flow
 
-Preview the generated GitHub env file:
+Preview the generated Gitea env file:
 
 ```powershell
 .\scripts\setup-env.ps1 -DryRun
@@ -48,10 +48,10 @@ Write `.env.github` interactively:
 Sync the documented variables and secrets to the current repository:
 
 ```powershell
-.\scripts\sync-all-to-github.ps1
+.\scripts\sync-all-to-gitea.ps1
 ```
 
-Use `-DryRun` on either script to preview actions without writing the local file or changing GitHub settings.
+Use `-DryRun` on either script to preview actions without writing the local file or changing Gitea settings.
 
 ### Release flow
 
