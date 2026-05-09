@@ -551,6 +551,31 @@ class QuiverGatewayClient:
     def get_historical_gov_contracts_all(self, *, ticker: str) -> Any:
         return self._request_json(f"/api/providers/quiver/historical/gov-contracts-all/{ticker}")
 
+    def get_live_wall_street_bets(
+        self,
+        *,
+        count_all: bool | None = None,
+        date_from: str | None = None,
+        date_to: str | None = None,
+    ) -> Any:
+        return self._request_json(
+            "/api/providers/quiver/live/wall-street-bets",
+            params={
+                "count_all": str(count_all).lower() if count_all is not None else None,
+                "date_from": date_from,
+                "date_to": date_to,
+            },
+        )
+
+    def get_historical_wall_street_bets(self, *, ticker: str) -> Any:
+        return self._request_json(f"/api/providers/quiver/historical/wall-street-bets/{ticker}")
+
+    def get_live_patents(self) -> Any:
+        return self._request_json("/api/providers/quiver/live/patents")
+
+    def get_historical_patents(self, *, ticker: str) -> Any:
+        return self._request_json(f"/api/providers/quiver/historical/patents/{ticker}")
+
     def get_live_insiders(
         self,
         *,

@@ -102,6 +102,34 @@ _METHOD_CASES = [
         id="historical-gov-contracts-all",
     ),
     pytest.param(
+        "get_live_wall_street_bets",
+        {"count_all": True, "date_from": "2026-01-01", "date_to": "2026-01-31"},
+        "/api/providers/quiver/live/wall-street-bets",
+        {"count_all": "true", "date_from": "2026-01-01", "date_to": "2026-01-31"},
+        id="live-wall-street-bets",
+    ),
+    pytest.param(
+        "get_historical_wall_street_bets",
+        {"ticker": "GME"},
+        "/api/providers/quiver/historical/wall-street-bets/GME",
+        {},
+        id="historical-wall-street-bets",
+    ),
+    pytest.param(
+        "get_live_patents",
+        {},
+        "/api/providers/quiver/live/patents",
+        {},
+        id="live-patents",
+    ),
+    pytest.param(
+        "get_historical_patents",
+        {"ticker": "IBM"},
+        "/api/providers/quiver/historical/patents/IBM",
+        {},
+        id="historical-patents",
+    ),
+    pytest.param(
         "get_live_insiders",
         {
             "ticker": "AAPL",
