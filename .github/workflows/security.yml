@@ -17,6 +17,10 @@ concurrency:
   group: runtime-common-security-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  PIP_AUDIT_VERSION: "2.10.0"
+  PIP_AUDIT_WHEEL_SHA256: "16E02093872FAC97580303F0848FA3AD64F7ECF600736EA7835A2B24DE49613F"
+
 jobs:
   python-dependency-audit:
     name: python-dependency-audit
@@ -41,7 +45,16 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p artifacts
-          python -m pip install pip-audit
+          python -m pip install --upgrade pip
+          mkdir -p .scanner
+          python -m pip download "pip-audit==${PIP_AUDIT_VERSION}" --only-binary=:all: --no-deps --dest .scanner
+          wheel_path="$(find .scanner -maxdepth 1 -type f -name "pip_audit-${PIP_AUDIT_VERSION}-py3-none-any.whl" -print -quit)"
+          if [ -z "${wheel_path}" ]; then
+            echo "Expected pip-audit wheel was not downloaded." >&2
+            exit 1
+          fi
+          printf '%s  %s\n' "${PIP_AUDIT_WHEEL_SHA256}" "${wheel_path}" | sha256sum --check --status
+          python -m pip install "${wheel_path}"
           python - <<'PY' > artifacts/requirements-runtime.txt
           import tomllib
           from pathlib import Path
