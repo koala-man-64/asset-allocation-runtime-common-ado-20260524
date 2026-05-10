@@ -19,7 +19,9 @@ schedules:
     always: true
 
 pool:
-  vmImage: ubuntu-latest
+  name: local-docker-agents
+  demands:
+    - Agent.OS -equals Linux
 
 variables:
   AZURE_ARTIFACTS_PROJECT_FEED: AdaptiveAssetAllocation/asset-allocation-packages
@@ -36,9 +38,21 @@ stages:
         steps:
           - checkout: self
 
-          - task: UsePythonVersion@0
-            inputs:
-              versionSpec: "$(PYTHON_VERSION)"
+          - script: |
+              set -euo pipefail
+              echo "Agent.Name=${AGENT_NAME:-unknown}"
+              echo "Agent.OS=${AGENT_OS:-unknown}"
+              python --version
+              python - <<'PY'
+              import os
+              import sys
+
+              expected = os.environ.get("PYTHON_VERSION", "3.14").removesuffix(".x")
+              actual = f"{sys.version_info.major}.{sys.version_info.minor}"
+              if actual != expected:
+                  raise SystemExit(f"Expected Python {expected}.x, got {sys.version.split()[0]}")
+              PY
+            displayName: Validate local Python toolchain
 
           - task: PipAuthenticate@1
             inputs:
