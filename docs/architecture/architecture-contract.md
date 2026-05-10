@@ -162,7 +162,7 @@ This package is released independently and consumed by version-pinned downstream
 
 - `Verified`: `docs/architecture/repo-handbook.md`
 - `Verified`: `docs/ops/ci-release-runbook.md`
-- `Verified`: `.github/workflows/release.yml`
+- `Verified`: `azure-pipelines/release.yml`
 - `Verified`: `python/asset_allocation_runtime_common/__init__.py`
 - `Verified`: `python/pyproject.toml`
 
@@ -568,7 +568,7 @@ This is the current isolated validation baseline for the package and part of the
 
 **Evidence**
 
-- `Verified`: `.github/workflows/ci.yml`
+- `Verified`: `azure-pipelines/ci.yml`
 - `Verified`: `docs/ops/ci-release-runbook.md`
 - `Verified`: `docs/architecture/repo-handbook.md`
 
@@ -587,7 +587,7 @@ The package is meant to participate in a versioned release matrix rather than ad
 
 **Evidence**
 
-- `Verified`: `.github/workflows/release.yml`
+- `Verified`: `azure-pipelines/release.yml`
 - `Verified`: `docs/ops/ci-release-runbook.md`
 - `Verified`: `docs/architecture/repo-handbook.md`
 - `Verified`: `docs/ops/cutover-rollback-runbook.md`
@@ -607,7 +607,7 @@ This is the only dedicated security workflow defined in this repo today.
 
 **Evidence**
 
-- `Verified`: `.github/workflows/security.yml`
+- `Verified`: `azure-pipelines/security.yml`
 
 **Change Impact**
 
@@ -643,7 +643,7 @@ The current CI is mocked-HTTP contract coverage for this package, not end-to-end
 
 **Evidence**
 
-- `Verified`: `.github/workflows/ci.yml`
+- `Verified`: `azure-pipelines/ci.yml`
 - `Verified`: `docs/ops/ci-release-runbook.md`
 - `Verified`: `docs/ops/cutover-rollback-runbook.md`
 - `Verified`: `docs/architecture/migration-ledger.md`
@@ -725,7 +725,7 @@ This package is explicitly a semver artifact, and consumer safety depends on ver
 
 - `Verified`: `docs/architecture/repo-handbook.md`
 - `Verified`: `docs/ops/ci-release-runbook.md`
-- `Verified`: `.github/workflows/release.yml`
+- `Verified`: `azure-pipelines/release.yml`
 - `Verified`: `python/asset_allocation_runtime_common/__init__.py`
 - `Verified`: tests under `tests/python/`
 
@@ -750,8 +750,8 @@ The value of this document depends on it staying synchronized with the package a
 
 **Evidence**
 
-- `Verified`: `.github/workflows/ci.yml`
-- `Verified`: `.github/workflows/release.yml`
+- `Verified`: `azure-pipelines/ci.yml`
+- `Verified`: `azure-pipelines/release.yml`
 - `Verified`: `docs/ops/ci-release-runbook.md`
 - `Verified`: `docs/releases/cutover-release-notes.md`
 
@@ -784,7 +784,7 @@ Future cleanup work should use this rule to decide whether to share more code or
 | --- | --- | --- |
 | Exact hosting/runtime platform for `asset-allocation-control-plane` consumers of this package | `Unverified / Needs confirmation` | This repo documents the package boundary but does not define the full control-plane deployment runtime |
 | Exact hosting/runtime platform for `asset-allocation-jobs` | `Inferred` | `CONTAINER_APP_JOB_NAME` and `CONTAINER_APP_JOB_EXECUTION_NAME` suggest Azure Container Apps Jobs, but this repo does not confirm that directly |
-| Exact Python package registry used by release | `Unverified / Needs confirmation` | `.github/workflows/release.yml` uses repo variables and secrets but does not hard-code the target registry |
+| Exact Python package registry used by release | `Unverified / Needs confirmation` | `azure-pipelines/release.yml` uses repo variables and secrets but does not hard-code the target registry |
 | Remaining shim status in consumer repos | `Unverified / Needs confirmation` | `docs/architecture/repo-ownership-map.md` and `docs/architecture/migration-ledger.md` record temporary mirrors, but this repo cannot prove their current removal state in sibling repos |
 | Whether backtest write operations are permanent or transitional | `Unverified / Needs confirmation` | Code and tests prove they exist; repo docs do not yet classify them as permanent target-state behavior |
 | Direct test coverage for `build_access_token_provider` | `Verified` | `python/asset_allocation_runtime_common/api_gateway_auth.py` is public, but there are no direct tests covering scope validation, caching, refresh skew, empty-token failure, or concurrency |
@@ -851,9 +851,9 @@ Test evidence:
 - `tests/python/test_universe_repository.py`
 
 Workflow evidence:
-- `.github/workflows/ci.yml`
-- `.github/workflows/release.yml`
-- `.github/workflows/security.yml`
+- `azure-pipelines/ci.yml`
+- `azure-pipelines/release.yml`
+- `azure-pipelines/security.yml`
 - `.github/CODEOWNERS`
 
 ## 13. Update Protocol
