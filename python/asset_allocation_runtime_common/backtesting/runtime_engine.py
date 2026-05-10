@@ -489,8 +489,12 @@ def _validate_strategy_execution_policy(definition: ResolvedBacktestDefinition) 
         return
 
     allowed_asset_classes = set(getattr(policy, "allowedAssetClasses", None) or ["equity"])
-    if "equity" not in allowed_asset_classes:
-        raise ValueError("Strategy backtests support equity execution only; positionPolicy.allowedAssetClasses must include 'equity'.")
+    unsupported_asset_classes = sorted(allowed_asset_classes.difference({"equity"}))
+    if unsupported_asset_classes or "equity" not in allowed_asset_classes:
+        raise ValueError(
+            "Strategy backtests support equity execution only; "
+            "positionPolicy.allowedAssetClasses must be exactly ['equity'] until an option-aware path exists."
+        )
 
 
 def _position_policy(definition: ResolvedBacktestDefinition) -> Any | None:
