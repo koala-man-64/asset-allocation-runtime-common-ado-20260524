@@ -68,7 +68,18 @@ stages:
 
                 - script: |
                     set -euo pipefail
-                    python -m twine upload -r "$(AZURE_ARTIFACTS_FEED)" --config-file "$(PYPIRC_PATH)" artifacts/python/*
+                    upload_log="$(mktemp)"
+                    set +e
+                    python -m twine upload -r "$(AZURE_ARTIFACTS_FEED)" --config-file "$(PYPIRC_PATH)" artifacts/python/* 2>&1 | tee "${upload_log}"
+                    upload_status="${PIPESTATUS[0]}"
+                    set -e
+                    if [ "${upload_status}" -ne 0 ]; then
+                      if grep -q "already contains file" "${upload_log}"; then
+                        echo "Azure Artifacts already contains this package version; continuing to publish the release manifest."
+                      else
+                        exit "${upload_status}"
+                      fi
+                    fi
                   displayName: Publish Python package to Azure Artifacts
 
                 - script: |
