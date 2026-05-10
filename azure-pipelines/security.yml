@@ -61,6 +61,8 @@ stages:
 
           - script: |
               set -euo pipefail
+              python -m venv "$(Pipeline.Workspace)/runtime-common-security-venv"
+              . "$(Pipeline.Workspace)/runtime-common-security-venv/bin/activate"
               PIP_AUDIT_VERSION="$(PIP_AUDIT_VERSION)"
               PIP_AUDIT_WHEEL_SHA256="$(PIP_AUDIT_WHEEL_SHA256)"
               python -m pip install --upgrade pip
@@ -80,8 +82,8 @@ stages:
               pyproject = tomllib.loads(Path("python/pyproject.toml").read_text(encoding="utf-8"))
               print("\n".join(pyproject["project"]["dependencies"]))
               PY
-              pip-audit -r artifacts/requirements-runtime.txt --format json -o artifacts/pip-audit-runtime.json || true
-              pip-audit --strict -r artifacts/requirements-runtime.txt
+              python -m pip_audit -r artifacts/requirements-runtime.txt --format json -o artifacts/pip-audit-runtime.json || true
+              python -m pip_audit --strict -r artifacts/requirements-runtime.txt
             displayName: Run pip-audit
 
           - publish: artifacts
