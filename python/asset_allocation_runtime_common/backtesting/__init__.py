@@ -4,13 +4,43 @@ from asset_allocation_runtime_common.backtesting.runtime_engine import (
     resolve_backtest_definition,
     validate_backtest_submission,
 )
+from asset_allocation_runtime_common.backtesting.options import (
+    OptionPayoffPoint,
+    UnsupportedOptionStrategyError,
+    build_option_payoff_grid,
+    build_option_payoff_profile,
+    calculate_option_payoff_point,
+    evaluate_option_research_risk,
+    net_option_premium_cashflow,
+    normalize_option_leg_group,
+    option_backtest_data_quality_event_rows,
+    option_backtest_policy_event_rows,
+    option_backtest_summary_metrics,
+    research_supported_option_strategy_ids,
+    validate_option_leg_group_support,
+    validate_option_strategy_support,
+)
 from asset_allocation_runtime_common.backtesting.results import BACKTEST_RESULTS_SCHEMA_VERSION, persist_backtest_results
 
 __all__ = [
     "BACKTEST_RESULTS_SCHEMA_VERSION",
+    "OptionPayoffPoint",
     "ResolvedBacktestDefinition",
+    "UnsupportedOptionStrategyError",
+    "build_option_payoff_grid",
+    "build_option_payoff_profile",
+    "calculate_option_payoff_point",
+    "evaluate_option_research_risk",
     "execute_backtest_run",
+    "net_option_premium_cashflow",
+    "normalize_option_leg_group",
+    "option_backtest_data_quality_event_rows",
+    "option_backtest_policy_event_rows",
+    "option_backtest_summary_metrics",
     "persist_backtest_results",
+    "research_supported_option_strategy_ids",
     "resolve_backtest_definition",
+    "validate_option_leg_group_support",
+    "validate_option_strategy_support",
     "validate_backtest_submission",
 ]

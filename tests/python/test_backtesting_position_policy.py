@@ -156,3 +156,14 @@ def test_validate_backtest_submission_rejects_option_only_policy() -> None:
             end_ts=datetime(2026, 3, 3, 14, 35, tzinfo=timezone.utc),
             bar_size="5m",
         )
+
+
+def test_validate_backtest_submission_rejects_mixed_equity_option_policy() -> None:
+    with pytest.raises(ValueError, match="exactly"):
+        validate_backtest_submission(
+            "postgresql://test:test@localhost:5432/asset_allocation",
+            definition=_definition_with_position_policy({"allowedAssetClasses": ["equity", "option"]}),
+            start_ts=datetime(2026, 3, 3, 14, 30, tzinfo=timezone.utc),
+            end_ts=datetime(2026, 3, 3, 14, 35, tzinfo=timezone.utc),
+            bar_size="5m",
+        )
