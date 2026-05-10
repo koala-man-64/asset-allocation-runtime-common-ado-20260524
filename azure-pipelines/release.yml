@@ -13,12 +13,15 @@ variables:
 
 resources:
   pipelines:
-    - pipeline: contractsRelease
-      source: asset-allocation-contracts-release
+    - pipeline: runtimeCommonCi
+      source: asset-allocation-runtime-common-ci
       trigger:
         branches:
           include:
             - main
+    - pipeline: contractsRelease
+      source: asset-allocation-contracts-release
+      trigger: none
 
 stages:
   - stage: Release

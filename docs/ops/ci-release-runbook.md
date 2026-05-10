@@ -11,66 +11,52 @@
 
 ## Release
 
-- `release.yml` is a manually dispatched workflow that releases from `main`.
-- It reuses an already-prepared release version when possible; otherwise it bumps the requested semver segment, updates the tracked release files, commits the bump, creates the release tag, publishes the Python package, and writes `artifacts/release-manifest.json`.
-- The release workflow dispatches `runtime_common_released` to jobs.
+- `release.yml` is an Azure pipeline triggered by successful `asset-allocation-runtime-common-ci` runs on `main`.
+- It publishes the committed runtime-common package version to Azure Artifacts and writes `artifacts/release-manifest.json`.
+- The `asset-allocation-contracts-release` pipeline resource is a non-triggering gate; it preserves the contracts -> runtime-common release train without starting runtime-common release by itself.
 - Consumer repos should validate any repinned runtime-common version through their normal CI and release checks before production rollout.
 
-### GitHub configuration bootstrap
+### Azure DevOps configuration
 
-The release workflow requires these repository-scoped GitHub settings:
+The release pipeline requires these Azure DevOps resources:
 
-- Variables: `JOBS_REPOSITORY`, `DISPATCH_APP_ID`, `PYTHON_PUBLISH_REPOSITORY_URL`
-- Secrets: `DISPATCH_APP_PRIVATE_KEY`, `PYTHON_PUBLISH_USERNAME`, `PYTHON_PUBLISH_PASSWORD`
+- Pipeline resource: `asset-allocation-runtime-common-ci`
+- Non-triggering pipeline resource: `asset-allocation-contracts-release`
+- Feed: `AdaptiveAssetAllocation/asset-allocation-packages`
+- Environment: `prod-package-release`
 
 This repo tracks the expected configuration in `docs/ops/env-contract.csv` and `.env.template`.
 
 #### Prerequisites
 
-- GitHub CLI `gh` installed
-- `gh auth login` completed for the target GitHub account
-- A PEM file available for `DISPATCH_APP_PRIVATE_KEY`
+- Azure CLI with the Azure DevOps extension installed
+- `az devops configure --defaults organization=https://dev.azure.com/rdprokes project=AdaptiveAssetAllocation`
+- Pipeline definitions created through the control-plane bootstrap/finalize scripts
+- Feed and environment permissions authorized for the release pipeline
 
 #### Local setup flow
 
-Preview the generated GitHub env file:
+Preview Azure DevOps and Key Vault synchronization:
 
 ```powershell
-.\scripts\setup-env.ps1 -DryRun
+.\scripts\sync-all-to-azure-devops.ps1 -DryRun
 ```
 
-Write `.env.github` interactively:
-
-```powershell
-.\scripts\setup-env.ps1 -DispatchAppPrivateKeyPath C:\path\to\dispatch-app.pem
-```
-
-Sync the documented variables and secrets to the current repository:
+Apply the documented variable and secret synchronization:
 
 ```powershell
 .\scripts\sync-all-to-azure-devops.ps1
 ```
 
-Use `-DryRun` on either script to preview actions without writing the local file or changing GitHub settings.
+Use `-DryRun` to preview actions without changing Azure DevOps or Key Vault settings.
 
 ### Release flow
 
-Dispatch `Runtime Common Release` from `main` and choose the semver increment the workflow should apply if it needs to create a new version:
-
-- `patch` for internal fixes with no consumer-visible contract change
-- `minor` for additive compatible surface changes
-- `major` for breaking contract changes
-
-If the tracked version in `python/pyproject.toml` is already ahead of the verified registry, or if `main` is already tagged for that exact version, the workflow reuses it instead of bumping again. The workflow fails closed when the package registry cannot be queried for existing versions, uploads without `twine --skip-existing`, and records SHA256 hashes for every wheel and sdist in `artifacts/release-manifest.json`.
-
-When the workflow needs a new release version, it updates only these tracked files before tagging and publishing:
-
-- `python/pyproject.toml`
-- `docs/architecture/architecture-contract.md`
+Merge the versioned runtime-common change to `main`. CI validates the exact contracts pin, package build, wheel and sdist metadata, ruff, and tests. A successful `asset-allocation-runtime-common-ci` run triggers `asset-allocation-runtime-common-release`; release re-runs validation, publishes to Azure Artifacts, and records SHA256 hashes for every wheel and sdist in `artifacts/release-manifest.json`.
 
 ### Local release metadata preview
 
-`scripts/prepare-release.ps1` remains the tracked-file updater used by the workflow. Use it locally only to preview or debug the release metadata change.
+`scripts/prepare-release.ps1` remains the tracked-file updater for release metadata. Use it locally to preview or prepare the version metadata change before the PR that will trigger release after merge.
 
 Preview the next version locally without writing files:
 
@@ -84,9 +70,9 @@ Apply the version bump locally:
 .\scripts\prepare-release.ps1 -Version 0.1.1
 ```
 
-It does not create commits, create tags, dispatch workflows, touch generated packaging output, or edit downstream repos.
+It does not create commits, create tags, run Azure Pipelines, touch generated packaging output, or edit downstream repos.
 
-After a local dry-run or debug run, discard or keep the file changes intentionally before running `Runtime Common Release`. The normal operator flow is to let the workflow own the bump, commit, tag, publish, and downstream dispatch.
+After a local dry-run or debug run, discard or keep the file changes intentionally before opening the release metadata PR. The normal operator flow is to merge the prepared metadata to `main`, let CI trigger release, and let consumer repos validate downstream adoption through their own CI/release checks.
 
 ## Consumer Expectations
 
