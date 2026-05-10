@@ -43,5 +43,5 @@ Default:
 
 - Discovery: repo-local agents live under `.codex/skills`.
 - Trigger rules: if the user names an agent or the task clearly matches one, use the minimal set that covers the request.
-- Coordination: for planning and workflow decisions, treat `delivery-orchestrator-agent` and `project-workflow-enforcer-agent` as the authoritative routing surfaces.
+- Coordination: for planning and workflow decisions, treat `delivery-orchestrator-agent` as the authoritative routing surface and `gateway-bookkeeper` as the Azure DevOps tracking surface.
 - Safety: do not plan consumer-repo-only implementation for shared contract field changes unless the corresponding `asset-allocation-contracts` work is already included.
