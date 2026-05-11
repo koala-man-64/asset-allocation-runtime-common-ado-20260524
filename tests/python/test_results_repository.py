@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import pytest
 import httpx
+from pydantic import BaseModel, ConfigDict
 
+from asset_allocation_contracts.results import ResultsReconcileResponse
 from asset_allocation_runtime_common.control_plane_transport import ControlPlaneTransport, ControlPlaneTransportConfig
 from asset_allocation_runtime_common.results_repository import ResultsRepository
 
@@ -44,7 +46,8 @@ def test_results_reconcile_posts_internal_endpoint() -> None:
     finally:
         transport.close()
 
-    assert result.dryRun is True
+    if "dryRun" in ResultsReconcileResponse.model_fields:
+        assert result.dryRun is True
     assert result.rankingDirtyCount == 2
     assert result.publicationSignalsProcessedCount == 5
 
@@ -109,3 +112,51 @@ def test_results_reconcile_preserves_typed_error_counters() -> None:
 
     assert result.errorCount == 1
     assert result.errors == ["publication:regime:boom"]
+
+
+def test_results_reconcile_accepts_dry_run_echo_with_published_contract_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    class PublishedResultsReconcileResponse(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+
+        rankingDirtyCount: int
+        rankingNoopCount: int
+        canonicalEnqueuedCount: int
+        canonicalUpToDateCount: int
+        canonicalSkippedCount: int
+        publicationSignalsProcessedCount: int
+        publicationSignalsErrorCount: int
+        errorCount: int
+        errors: list[str]
+
+    monkeypatch.setattr(
+        "asset_allocation_runtime_common.results_repository.ResultsReconcileResponse",
+        PublishedResultsReconcileResponse,
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "dryRun": True,
+                "rankingDirtyCount": 2,
+                "rankingNoopCount": 0,
+                "canonicalEnqueuedCount": 1,
+                "canonicalUpToDateCount": 3,
+                "canonicalSkippedCount": 4,
+                "publicationSignalsProcessedCount": 5,
+                "publicationSignalsErrorCount": 0,
+                "errorCount": 0,
+                "errors": [],
+            },
+        )
+
+    transport = _build_transport(handler)
+    try:
+        repo = ResultsRepository(transport=transport)
+        result = repo.reconcile(dry_run=True)
+    finally:
+        transport.close()
+
+    assert result.rankingDirtyCount == 2
+    assert result.publicationSignalsProcessedCount == 5
+    assert not hasattr(result, "dryRun")
