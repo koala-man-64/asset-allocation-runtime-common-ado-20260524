@@ -8,11 +8,11 @@ class ResultsRepository:
     def __init__(self, *, transport: ControlPlaneTransport | None = None):
         self.transport = transport or ControlPlaneTransport.from_env()
 
-    def reconcile(self, *, dry_run: bool = False) -> ResultsReconcileResponse:
+    def reconcile(self) -> ResultsReconcileResponse:
         payload = self.transport.request_json(
             "POST",
             "/api/internal/results/reconcile",
-            json_body={"dryRun": dry_run},
+            json_body={},
         )
         if not isinstance(payload, dict):
             raise ValueError("Results reconcile response was not a JSON object.")

@@ -20,11 +20,10 @@ def test_results_reconcile_posts_internal_endpoint() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.method == "POST"
         assert request.url.path == "/api/internal/results/reconcile"
-        assert request.content.decode("utf-8") == '{"dryRun":true}'
+        assert request.content.decode("utf-8") == "{}"
         return httpx.Response(
             200,
             json={
-                "dryRun": True,
                 "rankingDirtyCount": 2,
                 "rankingNoopCount": 0,
                 "canonicalEnqueuedCount": 1,
@@ -40,11 +39,10 @@ def test_results_reconcile_posts_internal_endpoint() -> None:
     transport = _build_transport(handler)
     try:
         repo = ResultsRepository(transport=transport)
-        result = repo.reconcile(dry_run=True)
+        result = repo.reconcile()
     finally:
         transport.close()
 
-    assert result.dryRun is True
     assert result.rankingDirtyCount == 2
     assert result.publicationSignalsProcessedCount == 5
 
@@ -54,9 +52,8 @@ def test_results_reconcile_posts_internal_endpoint() -> None:
     [
         None,
         [],
-        {"dryRun": True, "rankingDirtyCount": 2},
+        {"rankingDirtyCount": 2},
         {
-            "dryRun": True,
             "rankingDirtyCount": "2",
             "rankingNoopCount": 0,
             "canonicalEnqueuedCount": 0,
@@ -77,7 +74,7 @@ def test_results_reconcile_rejects_malformed_success_payloads(payload: object) -
     try:
         repo = ResultsRepository(transport=transport)
         with pytest.raises(ValueError):
-            repo.reconcile(dry_run=False)
+            repo.reconcile()
     finally:
         transport.close()
 
@@ -87,7 +84,6 @@ def test_results_reconcile_preserves_typed_error_counters() -> None:
         return httpx.Response(
             200,
             json={
-                "dryRun": False,
                 "rankingDirtyCount": 0,
                 "rankingNoopCount": 0,
                 "canonicalEnqueuedCount": 0,
@@ -103,7 +99,7 @@ def test_results_reconcile_preserves_typed_error_counters() -> None:
     transport = _build_transport(handler)
     try:
         repo = ResultsRepository(transport=transport)
-        result = repo.reconcile(dry_run=False)
+        result = repo.reconcile()
     finally:
         transport.close()
 

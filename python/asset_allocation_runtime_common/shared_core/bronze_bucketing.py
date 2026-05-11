@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 from datetime import datetime, timezone
 from io import BytesIO
 from typing import Any, Dict, Iterable, Optional
@@ -25,12 +24,7 @@ def _is_truthy(raw: Optional[str]) -> bool:
 
 
 def bronze_layout_mode() -> str:
-    from asset_allocation_runtime_common.shared_core import config as cfg
-
-    mode = (os.environ.get("BRONZE_LAYOUT_MODE") or str(cfg.BRONZE_LAYOUT_MODE)).strip().lower()
-    if mode != "alpha26":
-        raise ValueError("BRONZE_LAYOUT_MODE must be 'alpha26' when set.")
-    return mode
+    return "alpha26"
 
 
 def is_alpha26_mode() -> bool:
