@@ -17,6 +17,20 @@ from asset_allocation_runtime_common.job_metadata import (
     resolve_job_metadata,
     validate_job_metadata_tags,
 )
+from asset_allocation_runtime_common.kalshi_accounts import (
+    build_kalshi_lineage,
+    normalize_kalshi_account_limits,
+    normalize_kalshi_account_snapshot,
+    normalize_kalshi_balance,
+    normalize_kalshi_fills_page,
+    normalize_kalshi_historical_cutoff,
+    normalize_kalshi_orders_page,
+    normalize_kalshi_positions_page,
+    project_kalshi_fills,
+    project_kalshi_orders,
+    project_kalshi_positions,
+    source_payload_hash,
+)
 from asset_allocation_runtime_common.intraday_repository import IntradayRepository
 from asset_allocation_runtime_common.notification_repository import NotificationRepository
 from asset_allocation_runtime_common.strategy_publication_repository import StrategyPublicationRepository
@@ -47,11 +61,23 @@ __all__ = [
     "SymbolEnrichmentRepository",
     "UniverseRepository",
     "build_access_token_provider",
+    "build_kalshi_lineage",
     "catalog_job_names",
     "expected_job_metadata",
+    "normalize_kalshi_account_limits",
+    "normalize_kalshi_account_snapshot",
+    "normalize_kalshi_balance",
+    "normalize_kalshi_fills_page",
+    "normalize_kalshi_historical_cutoff",
+    "normalize_kalshi_orders_page",
+    "normalize_kalshi_positions_page",
     "normalize_strategy_config_document",
     "persist_backtest_results",
+    "project_kalshi_fills",
+    "project_kalshi_orders",
+    "project_kalshi_positions",
     "resolve_job_metadata",
+    "source_payload_hash",
     "validate_job_metadata_tags",
 ]
 

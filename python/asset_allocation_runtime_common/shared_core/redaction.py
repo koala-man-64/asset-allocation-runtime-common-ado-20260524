@@ -16,9 +16,15 @@ _SENSITIVE_KEY_MARKERS = (
     "clientsecret",
     "connectionstring",
     "credential",
+    "kalshiaccesskey",
+    "kalshiaccesssignature",
+    "kalshiaccesstimestamp",
+    "keyid",
     "password",
     "passwd",
     "postgresdsn",
+    "privatekey",
+    "privatekeypem",
     "sas",
     "secret",
     "signature",
@@ -30,6 +36,7 @@ _KEY_VALUE_RE = re.compile(
     r"(?P<prefix>[\"']?"
     r"(?:authorization|access[_-]?token|refresh[_-]?token|bearer[_-]?token|api[_-]?key|apikey|"
     r"account[_-]?key|client[_-]?secret|connection[_-]?string|credential|password|passwd|pwd|"
+    r"key[_-]?id|kalshi[_-]?access[_-]?(?:key|signature|timestamp)|private[_-]?key(?:[_-]?pem)?|"
     r"postgres[_-]?dsn|sas[_-]?token|secret|signature|subscription[_-]?key|token)"
     r"[\"']?\s*[:=]\s*)"
     r"(?P<quote>[\"']?)"
@@ -39,6 +46,10 @@ _KEY_VALUE_RE = re.compile(
 )
 _AUTH_HEADER_RE = re.compile(r"\b(?P<scheme>Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+", re.IGNORECASE)
 _URL_USERINFO_RE = re.compile(r"(?P<scheme>[a-z][a-z0-9+.-]*://)(?P<userinfo>[^/@\s]+:[^/@\s]+)@")
+_PEM_BLOCK_RE = re.compile(
+    r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----",
+    re.DOTALL,
+)
 
 
 def is_sensitive_key(key: object) -> bool:
@@ -53,6 +64,7 @@ def redact_text(value: object) -> str:
 
     text = _AUTH_HEADER_RE.sub(lambda match: f"{match.group('scheme')} {REDACTED}", text)
     text = _URL_USERINFO_RE.sub(lambda match: f"{match.group('scheme')}{REDACTED}@", text)
+    text = _PEM_BLOCK_RE.sub(REDACTED, text)
 
     def replace_secret(match: re.Match[str]) -> str:
         quote = match.group("quote") or ""
