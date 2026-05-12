@@ -15,12 +15,14 @@ resources:
   pipelines:
     - pipeline: runtimeCommonCi
       source: asset-allocation-runtime-common-ci
+      branch: main
       trigger:
         branches:
           include:
             - main
     - pipeline: contractsRelease
       source: asset-allocation-contracts-release
+      branch: main
       trigger: none
 
 stages:

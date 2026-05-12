@@ -16,4 +16,10 @@ class ResultsRepository:
         )
         if not isinstance(payload, dict):
             raise ValueError("Results reconcile response was not a JSON object.")
-        return ResultsReconcileResponse.model_validate(payload)
+        response_payload = dict(payload)
+        if "dryRun" not in ResultsReconcileResponse.model_fields:
+            # Older published contracts do not model the response echo, but the
+            # control-plane endpoint may still return it. Keep every other
+            # contract field strict.
+            response_payload.pop("dryRun", None)
+        return ResultsReconcileResponse.model_validate(response_payload)

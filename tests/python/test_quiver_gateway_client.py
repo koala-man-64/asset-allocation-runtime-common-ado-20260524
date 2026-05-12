@@ -6,6 +6,7 @@ import pytest
 import asset_allocation_runtime_common.shared_core.quiver_gateway_client as quiver_gateway_client_module
 from asset_allocation_runtime_common.shared_core.quiver_gateway_client import (
     QuiverGatewayClient,
+    QuiverGatewayAuthError,
     QuiverGatewayClientConfig,
     QuiverGatewayDisabledError,
     QuiverGatewayRateLimitError,
@@ -411,6 +412,81 @@ def test_request_fails_fast_when_readiness_never_recovers(monkeypatch: pytest.Mo
 
     assert counters["warmup"] == 2
     assert counters["data"] == 0
+
+
+def test_warmup_auth_failure_is_not_masked_as_readiness_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    counters = {"requests": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        counters["requests"] += 1
+        return httpx.Response(200, text="ok")
+
+    def fail_token() -> str:
+        raise RuntimeError("invalid_scope token=provider-secret")
+
+    http_client = httpx.Client(transport=httpx.MockTransport(handler), timeout=httpx.Timeout(5.0), trust_env=False)
+    monkeypatch.setattr(quiver_gateway_client_module.time, "sleep", lambda _seconds: None)
+    client = QuiverGatewayClient(
+        QuiverGatewayClientConfig(
+            base_url="http://asset-allocation-api",
+            api_scope="api://asset-allocation/.default",
+            timeout_seconds=60.0,
+            warmup_enabled=True,
+            warmup_max_attempts=2,
+            warmup_base_delay_seconds=0.0,
+            warmup_max_delay_seconds=0.0,
+            warmup_probe_timeout_seconds=1.0,
+            readiness_enabled=True,
+            readiness_max_attempts=2,
+            readiness_sleep_seconds=0.0,
+        ),
+        http_client=http_client,
+        access_token_provider=fail_token,
+    )
+    try:
+        with pytest.raises(QuiverGatewayAuthError) as exc_info:
+            client.get_live_congress_holdings()
+    finally:
+        http_client.close()
+
+    assert "API gateway auth acquisition failed" in str(exc_info.value)
+    assert "invalid_scope" in str(exc_info.value)
+    assert "provider-secret" not in str(exc_info.value)
+    assert counters["requests"] == 0
+
+
+def test_request_auth_failure_is_not_wrapped_as_unavailable() -> None:
+    counters = {"requests": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        counters["requests"] += 1
+        return httpx.Response(200, json=[{"Politician": "Test User"}])
+
+    def fail_token() -> str:
+        raise RuntimeError("invalid_scope client_secret=provider-secret")
+
+    http_client = httpx.Client(transport=httpx.MockTransport(handler), timeout=httpx.Timeout(5.0), trust_env=False)
+    client = QuiverGatewayClient(
+        QuiverGatewayClientConfig(
+            base_url="http://asset-allocation-api",
+            api_scope="api://asset-allocation/.default",
+            timeout_seconds=60.0,
+            warmup_enabled=False,
+            readiness_enabled=False,
+        ),
+        http_client=http_client,
+        access_token_provider=fail_token,
+    )
+    try:
+        with pytest.raises(QuiverGatewayAuthError) as exc_info:
+            client.get_live_congress_holdings()
+    finally:
+        http_client.close()
+
+    assert "API gateway auth acquisition failed" in str(exc_info.value)
+    assert "invalid_scope" in str(exc_info.value)
+    assert "provider-secret" not in str(exc_info.value)
+    assert counters["requests"] == 0
 
 
 def test_transient_gateway_status_retries_before_success(monkeypatch: pytest.MonkeyPatch) -> None:
