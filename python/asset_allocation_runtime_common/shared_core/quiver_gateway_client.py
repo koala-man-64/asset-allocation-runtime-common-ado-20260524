@@ -236,9 +236,10 @@ class QuiverGatewayClient:
         try:
             token = self._access_token_provider()
         except Exception as exc:
+            cause = redact_exception_cause(exc)
             raise QuiverGatewayAuthError(
-                "Failed to acquire bearer token for the Asset Allocation API gateway."
-            ) from redact_exception_cause(exc)
+                f"API gateway auth acquisition failed: {cause}"
+            ) from cause
 
         headers = {"Authorization": f"Bearer {token}"}
         caller_job = _strip_or_none(os.environ.get("CONTAINER_APP_JOB_NAME"))
@@ -293,6 +294,12 @@ class QuiverGatewayClient:
                             return True
                         if response.status_code not in _RETRYABLE_WARMUP_STATUS_CODES or attempt >= attempts:
                             return False
+                    except QuiverGatewayAuthError:
+                        logger.error(
+                            "Quiver gateway warm-up authentication failed; check ASSET_ALLOCATION_API_SCOPE and "
+                            "the job managed identity authorization."
+                        )
+                        raise
                     except Exception:
                         if attempt >= attempts:
                             return False
@@ -397,6 +404,8 @@ class QuiverGatewayClient:
 
             try:
                 response = self._http.get(url, headers=self._build_headers(), params=request_params)
+            except QuiverGatewayAuthError:
+                raise
             except httpx.TimeoutException as exc:
                 if attempt < attempts:
                     sleep_seconds = self._retry_sleep_seconds(delay_seconds)
