@@ -300,7 +300,7 @@ Changing env var names, base URL normalization, or timeout behavior affects ever
 ### Managed Identity Token Acquisition and Caching
 **Contract**
 
-Auth uses `DefaultAzureCredential` with interactive browser credential disabled. Access tokens are cached and refreshed when less than sixty seconds from expiry.
+Auth uses an explicit `ManagedIdentityCredential(client_id=AZURE_CLIENT_ID)` when running in an Azure managed-identity runtime context. Local and non-managed-identity contexts use `DefaultAzureCredential` with interactive browser credential disabled, and pass `AZURE_CLIENT_ID` as `managed_identity_client_id` when it is present. Access tokens are cached and refreshed when less than sixty seconds from expiry.
 
 **Why**
 
@@ -439,6 +439,7 @@ The transport contract currently uses these environment variables:
 | `ASSET_ALLOCATION_API_BASE_URL` | Required; base URL with optional trailing `/api` stripped |
 | `ASSET_ALLOCATION_API_SCOPE` | Required; bearer token scope |
 | `ASSET_ALLOCATION_API_TIMEOUT_SECONDS` | Optional; timeout floor of five seconds, fallback of thirty seconds |
+| `AZURE_CLIENT_ID` | Optional locally; required in Azure user-assigned managed identity job contexts to select the intended runtime identity |
 | `CONTAINER_APP_JOB_NAME` | Optional; forwarded as `X-Caller-Job` |
 | `CONTAINER_APP_JOB_EXECUTION_NAME` | Optional; forwarded as `X-Caller-Execution` |
 
@@ -787,7 +788,7 @@ Future cleanup work should use this rule to decide whether to share more code or
 | Exact Python package registry used by release | `Unverified / Needs confirmation` | `azure-pipelines/release.yml` uses repo variables and secrets but does not hard-code the target registry |
 | Remaining shim status in consumer repos | `Unverified / Needs confirmation` | `docs/architecture/repo-ownership-map.md` and `docs/architecture/migration-ledger.md` record temporary mirrors, but this repo cannot prove their current removal state in sibling repos |
 | Whether backtest write operations are permanent or transitional | `Unverified / Needs confirmation` | Code and tests prove they exist; repo docs do not yet classify them as permanent target-state behavior |
-| Direct test coverage for `build_access_token_provider` | `Verified` | `python/asset_allocation_runtime_common/api_gateway_auth.py` is public, but there are no direct tests covering scope validation, caching, refresh skew, empty-token failure, or concurrency |
+| Direct test coverage for `build_access_token_provider` | `Verified` | `tests/python/test_api_gateway_auth.py` covers scope validation, deployed managed-identity credential selection, local default-credential fallback, cache refresh skew, and empty-token failure |
 | Direct contract coverage for several repository methods | `Verified` | Existing tests do not directly cover every public method such as `get_run`, `get_ranking_schema`, `get_regime_model_revision`, `get_regime_latest`, `list_strategies`, or `get_strategy_config` |
 | Cross-repo installed-wheel compatibility gate | `Verified` | This repo's CI validates lint, tests, and build locally, but no local workflow here installs the candidate package into consumer repos |
 
