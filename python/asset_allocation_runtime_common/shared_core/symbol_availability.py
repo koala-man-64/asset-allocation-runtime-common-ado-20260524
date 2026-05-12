@@ -10,7 +10,8 @@ symbol universe.
 import json
 import os
 import time
-from dataclasses import dataclass
+from collections import Counter
+from dataclasses import dataclass, field
 from typing import Literal
 
 import nasdaqdatalink
@@ -20,7 +21,10 @@ from asset_allocation_runtime_common.shared_core import core as mdc
 from asset_allocation_runtime_common.shared_core.alpha_vantage_gateway_client import AlphaVantageGatewayClient
 from asset_allocation_runtime_common.shared_core.massive_gateway_client import MassiveGatewayClient
 from asset_allocation_runtime_common.shared_core.postgres import connect
-from asset_allocation_runtime_common.shared_core.symbol_identity import canonicalize_provider_symbol
+from asset_allocation_runtime_common.shared_core.symbol_identity import (
+    SymbolIdentityResolutionError,
+    canonicalize_provider_symbol,
+)
 
 DomainName = Literal["market", "finance", "earnings", "price-target"]
 ProviderName = Literal["massive", "alpha_vantage", "nasdaq"]
@@ -62,6 +66,10 @@ class SyncResult:
     lock_wait_ms: int
     alias_resolution_count: int = 0
     alias_resolution_failure_count: int = 0
+    provider_symbol_raw_count: int = 0
+    provider_symbol_accepted_count: int = 0
+    provider_symbol_reject_count: int = 0
+    provider_symbol_reject_reasons: dict[str, int] = field(default_factory=dict)
 
 
 class SymbolAvailabilityError(RuntimeError):
@@ -97,6 +105,35 @@ def _normalize_massive_symbol(value: object) -> str:
     return canonicalize_provider_symbol("massive", "market", value)
 
 
+def _symbol_identity_reject_reason(exc: SymbolIdentityResolutionError) -> str:
+    error = getattr(exc.result, "error", None)
+    code = ""
+    if isinstance(error, dict):
+        code = str(error.get("code") or "").strip()
+    else:
+        code = str(getattr(error, "code", "") or "").strip()
+    return code or exc.__class__.__name__
+
+
+def _massive_record_attrs(
+    *,
+    raw_count: int,
+    accepted_count: int,
+    alias_resolution_count: int,
+    reject_reasons: Counter[str],
+) -> dict[str, object]:
+    reject_reason_dict = {reason: int(count) for reason, count in sorted(reject_reasons.items())}
+    reject_count = int(sum(reject_reason_dict.values()))
+    return {
+        "alias_resolution_count": int(alias_resolution_count),
+        "alias_resolution_failure_count": reject_count,
+        "provider_symbol_raw_count": int(raw_count),
+        "provider_symbol_accepted_count": int(accepted_count),
+        "provider_symbol_reject_count": reject_count,
+        "provider_symbol_reject_reasons": reject_reason_dict,
+    }
+
+
 def _normalize_asset_type(value: object) -> str:
     return str(value or "").strip().upper()
 
@@ -126,14 +163,23 @@ def get_symbol_availability_mask(
 def _normalize_massive_records(records: list[dict[str, object]]) -> pd.DataFrame:
     rows: list[dict[str, object]] = []
     alias_resolution_count = 0
+    raw_count = 0
+    reject_reasons: Counter[str] = Counter()
     for record in records:
         if not isinstance(record, dict):
+            reject_reasons["malformed_record"] += 1
             continue
+        raw_count += 1
         raw_symbol = record.get("Symbol") or record.get("symbol") or record.get("ticker")
         normalized_raw = _normalize_symbol(raw_symbol)
         if not normalized_raw:
+            reject_reasons["missing_symbol"] += 1
             continue
-        symbol = _normalize_massive_symbol(raw_symbol)
+        try:
+            symbol = _normalize_massive_symbol(raw_symbol)
+        except SymbolIdentityResolutionError as exc:
+            reject_reasons[_symbol_identity_reject_reason(exc)] += 1
+            continue
         if symbol != normalized_raw:
             alias_resolution_count += 1
         rows.append(
@@ -145,13 +191,22 @@ def _normalize_massive_records(records: list[dict[str, object]]) -> pd.DataFrame
                 "source_massive": True,
             }
         )
+    attrs = _massive_record_attrs(
+        raw_count=raw_count,
+        accepted_count=len(rows),
+        alias_resolution_count=alias_resolution_count,
+        reject_reasons=reject_reasons,
+    )
     if not rows:
-        return pd.DataFrame(columns=["Symbol", "Name", "Exchange", "AssetType", "source_massive"])
+        out = pd.DataFrame(columns=["Symbol", "Name", "Exchange", "AssetType", "source_massive"])
+        out.attrs.update(attrs)
+        return out
     out = pd.DataFrame(rows)
     out["Symbol"] = out["Symbol"].astype(str).str.strip().str.upper()
     out = out[out["Symbol"].ne("")]
     out = out.drop_duplicates(subset=["Symbol"]).reset_index(drop=True)
-    out.attrs["alias_resolution_count"] = alias_resolution_count
+    attrs["provider_symbol_accepted_count"] = int(len(out))
+    out.attrs.update(attrs)
     return out
 
 
@@ -251,9 +306,19 @@ def _provider_sync_payload(*, domain: DomainName, result: SyncResult) -> dict[st
             "lock_wait_ms": int(result.lock_wait_ms),
             "alias_resolution_count": int(result.alias_resolution_count),
             "alias_resolution_failure_count": int(result.alias_resolution_failure_count),
+            "provider_symbol_raw_count": int(result.provider_symbol_raw_count),
+            "provider_symbol_accepted_count": int(result.provider_symbol_accepted_count),
+            "provider_symbol_reject_count": int(result.provider_symbol_reject_count),
+            "provider_symbol_reject_reasons": dict(result.provider_symbol_reject_reasons),
             "refreshed_at": pd.Timestamp.utcnow().isoformat(),
         }
     }
+
+
+def _format_reject_reasons(reasons: dict[str, int]) -> str:
+    if not reasons:
+        return "none"
+    return ", ".join(f"{reason}={int(count)}" for reason, count in sorted(reasons.items()))
 
 
 def _apply_availability_sync(cur, *, df_symbols: pd.DataFrame, source_column: str) -> tuple[int, int]:
@@ -344,6 +409,16 @@ def sync_domain_availability(domain: DomainName) -> SyncResult:
     listed_count = int(len(df_symbols))
     if listed_count <= 0:
         raise EmptyProviderSymbolSetError(provider=provider, source_column=source_column, domain=domain)
+    provider_symbol_raw_count = int(df_symbols.attrs.get("provider_symbol_raw_count", listed_count) or listed_count)
+    provider_symbol_accepted_count = int(df_symbols.attrs.get("provider_symbol_accepted_count", listed_count) or listed_count)
+    provider_symbol_reject_count = int(df_symbols.attrs.get("provider_symbol_reject_count", 0) or 0)
+    provider_symbol_reject_reasons = dict(df_symbols.attrs.get("provider_symbol_reject_reasons", {}) or {})
+    if provider_symbol_reject_count:
+        mdc.write_line(
+            "Symbol availability provider records rejected: "
+            f"provider={provider} domain={domain} accepted={provider_symbol_accepted_count} "
+            f"rejected={provider_symbol_reject_count} reasons={_format_reject_reasons(provider_symbol_reject_reasons)}"
+        )
 
     lock_key = _ADVISORY_LOCK_KEYS[source_column]
     with connect(dsn) as conn:
@@ -367,6 +442,10 @@ def sync_domain_availability(domain: DomainName) -> SyncResult:
                     lock_wait_ms=lock_wait_ms,
                     alias_resolution_count=int(df_symbols.attrs.get("alias_resolution_count", 0) or 0),
                     alias_resolution_failure_count=int(df_symbols.attrs.get("alias_resolution_failure_count", 0) or 0),
+                    provider_symbol_raw_count=provider_symbol_raw_count,
+                    provider_symbol_accepted_count=provider_symbol_accepted_count,
+                    provider_symbol_reject_count=provider_symbol_reject_count,
+                    provider_symbol_reject_reasons=provider_symbol_reject_reasons,
                 )
                 cur.execute(
                     f"""
