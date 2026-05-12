@@ -6,7 +6,7 @@
 | --- | --- |
 | Status | Active |
 | Applies To | `asset-allocation-runtime-common` repository and published Python package |
-| Canonical Baseline | `main` branch, package version `3.8.5` in `python/pyproject.toml` |
+| Canonical Baseline | `main` branch, package version `3.9.0` in `python/pyproject.toml` |
 | Owner | Repository code owner `@rdprokes` from `.github/CODEOWNERS` |
 | Last Reviewed | 2026-04-21 |
 | Change Class | Decision Capture |
@@ -797,7 +797,8 @@ Future cleanup work should use this rule to decide whether to share more code or
 | Date | Decision | Impacted Sections | Review Status |
 | --- | --- | --- | --- |
 | 2026-05-09 | Advance `asset-allocation-contracts` to the exact `3.21.0` release in source so runtime-common publishes against the current stable shared package version. | 6, 8, 11, 13 | Superseded |
-| 2026-05-12 | Advance `asset-allocation-contracts` to the exact `3.24.0` release and publish runtime-common as `3.8.4` so downstream jobs can resolve the managed-identity auth fix package. | 6, 8, 11, 13 | Active |
+| 2026-05-11 | Advance `asset-allocation-contracts` to the exact `3.24.0` release for Kalshi account-data contracts and publish runtime-common as `3.9.0` for downstream adoption. | 6, 8, 11, 13 | Active |
+| 2026-05-12 | Advance `asset-allocation-contracts` to the exact `3.24.0` release and publish runtime-common as `3.8.4` so downstream jobs can resolve the managed-identity auth fix package. | 6, 8, 11, 13 | Superseded |
 | 2026-05-10 | Advance `asset-allocation-contracts` to the exact `3.23.0` release for broker-normalized account data and publish runtime-common as `3.8.2` for downstream adoption. | 6, 8, 11, 13 | Superseded |
 | 2026-05-10 | Advance `asset-allocation-contracts` to the exact `3.22.1` release for Alpaca trade blotter provider activity identifiers and publish runtime-common as `3.8.1` for downstream adoption. | 6, 8, 11, 13 | Superseded |
 | 2026-05-10 | Advance `asset-allocation-contracts` to the exact `3.22.0` release and add research-only option payoff, support-flag, risk-gate, and persistence helper primitives without enabling option execution in the equity runtime engine. | 6, 8, 11, 13 | Superseded |

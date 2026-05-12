@@ -62,3 +62,38 @@ def test_json_formatter_redacts_message_context_and_traceback() -> None:
 
 def test_redact_text_keeps_non_secret_text_readable() -> None:
     assert redact_text("symbol=AAPL status=503") == "symbol=AAPL status=503"
+
+
+def test_redact_secrets_handles_kalshi_headers_key_ids_and_private_keys() -> None:
+    private_key = "-----BEGIN PRIVATE KEY-----\nkalshi-private\n-----END PRIVATE KEY-----"
+    payload = {
+        "KALSHI-ACCESS-KEY": "kalshi-access-key",
+        "KALSHI-ACCESS-SIGNATURE": "kalshi-signature",
+        "KALSHI-ACCESS-TIMESTAMP": "1772999120000",
+        "key_id": "kalshi-key-id",
+        "private_key_pem": private_key,
+        "nested": {
+            "error": (
+                "failure KALSHI-ACCESS-KEY: kalshi-access-key "
+                "KALSHI-ACCESS-SIGNATURE=kalshi-signature "
+                f"private_key_pem={private_key}"
+            )
+        },
+    }
+
+    redacted = redact_secrets(payload)
+    serialized = json.dumps(redacted)
+    text = redact_text(
+        "KALSHI-ACCESS-KEY=kalshi-access-key key_id=kalshi-key-id "
+        "private_key_pem=-----BEGIN PRIVATE KEY-----kalshi-private-----END PRIVATE KEY-----"
+    )
+
+    assert redacted["KALSHI-ACCESS-KEY"] == REDACTED
+    assert redacted["private_key_pem"] == REDACTED
+    assert "kalshi-access-key" not in serialized
+    assert "kalshi-signature" not in serialized
+    assert "kalshi-key-id" not in serialized
+    assert "kalshi-private" not in serialized
+    assert "kalshi-access-key" not in text
+    assert "kalshi-key-id" not in text
+    assert "kalshi-private" not in text
