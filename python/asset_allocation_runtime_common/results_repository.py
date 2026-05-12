@@ -18,8 +18,8 @@ class ResultsRepository:
             raise ValueError("Results reconcile response was not a JSON object.")
         response_payload = dict(payload)
         if "dryRun" not in ResultsReconcileResponse.model_fields:
-            # Published contracts 3.23.0 does not model the response echo, but
-            # the control-plane endpoint may still return it. Keep every other
+            # Older published contracts do not model the response echo, but the
+            # control-plane endpoint may still return it. Keep every other
             # contract field strict.
             response_payload.pop("dryRun", None)
         return ResultsReconcileResponse.model_validate(response_payload)
