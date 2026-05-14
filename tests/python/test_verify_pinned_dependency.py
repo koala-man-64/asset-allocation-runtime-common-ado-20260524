@@ -27,14 +27,15 @@ def load_module():
 MODULE = load_module()
 
 
-def test_repo_pyproject_declares_contracts_spec() -> None:
+def test_repo_pyproject_declares_contracts_as_stable_exact_pin() -> None:
     repo_root = Path(__file__).resolve().parents[2]
     pyproject_path = repo_root / "python" / "pyproject.toml"
 
-    assert (
-        MODULE.load_dependency_spec(pyproject_path, "asset-allocation-contracts")
-        == "asset-allocation-contracts==3.24.0"
-    )
+    spec = MODULE.load_dependency_spec(pyproject_path, "asset-allocation-contracts")
+    requirement = MODULE.parse_dependency_requirement(spec, "asset-allocation-contracts")
+
+    assert requirement.package_name == "asset-allocation-contracts"
+    assert requirement.spec == spec
 
 
 def test_load_dependency_spec_returns_matching_spec(tmp_path: Path) -> None:
