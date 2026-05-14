@@ -20,8 +20,27 @@ variables:
   PYTHON_VERSION: "3.14"
 
 stages:
+  - stage: ContractsPrerequisite
+    displayName: Contracts package prerequisite
+    jobs:
+      - job: VerifyContractsPackage
+        displayName: Verify asset-allocation-contracts package
+        steps:
+          - checkout: self
+
+          - task: PipAuthenticate@1
+            inputs:
+              artifactFeeds: "$(AZURE_ARTIFACTS_PROJECT_FEED)"
+              onlyAddExtraIndex: true
+
+          - script: |
+              set -euo pipefail
+              python scripts/verify_pinned_dependency.py --package asset-allocation-contracts --mode published
+            displayName: Verify contracts package availability
+
   - stage: Validate
     displayName: Validate runtime-common
+    dependsOn: ContractsPrerequisite
     jobs:
       - job: Python
         displayName: Python quality and tests

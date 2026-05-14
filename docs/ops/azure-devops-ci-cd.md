@@ -16,6 +16,12 @@ Do not use GitHub package secrets (`PYTHON_PUBLISH_USERNAME`, `PYTHON_PUBLISH_PA
 
 Release is driven only by the `asset-allocation-runtime-common-ci` pipeline resource after successful `main` CI. The `asset-allocation-contracts-release` resource remains available to pin the upstream release train but uses `trigger: none`.
 
+## Package Prerequisites
+
+Runtime-common depends on `asset-allocation-contracts`. CI, security, and release now start with a visible `ContractsPrerequisite` stage that uses `PipAuthenticate@1` and the pinned dependency check to verify the contracts package is available from Azure Artifacts before dependent work starts.
+
+This prerequisite is a read-only package availability preflight. It does not publish packages, deploy resources, approve environments, or trigger release. Release remains driven only by `asset-allocation-runtime-common-ci`; `asset-allocation-contracts-release` stays a non-triggering upstream gate.
+
 ## Release Manifest
 
 The release artifact `runtime-common-release` includes `release-manifest.json`, wheel, and sdist. The manifest records source SHA, Azure build ID, artifact hashes, runtime-common version, and the pinned contracts version.

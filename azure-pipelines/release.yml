@@ -26,8 +26,31 @@ resources:
       trigger: none
 
 stages:
+  - stage: ContractsPrerequisite
+    displayName: Contracts package prerequisite
+    jobs:
+      - job: VerifyContractsPackage
+        displayName: Verify asset-allocation-contracts package
+        steps:
+          - checkout: self
+
+          - task: UsePythonVersion@0
+            inputs:
+              versionSpec: "$(PYTHON_VERSION)"
+
+          - task: PipAuthenticate@1
+            inputs:
+              artifactFeeds: "$(AZURE_ARTIFACTS_PROJECT_FEED)"
+              onlyAddExtraIndex: true
+
+          - script: |
+              set -euo pipefail
+              python scripts/verify_pinned_dependency.py --package asset-allocation-contracts --mode published
+            displayName: Verify contracts package availability
+
   - stage: Release
     displayName: Publish runtime-common package
+    dependsOn: ContractsPrerequisite
     condition: eq(variables['Build.SourceBranch'], 'refs/heads/main')
     jobs:
       - deployment: PublishRuntimeCommon

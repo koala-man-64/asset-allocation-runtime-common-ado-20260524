@@ -44,3 +44,22 @@ def test_contracts_release_resource_is_not_a_trigger() -> None:
 
 def test_runtime_common_has_no_deploy_pipeline() -> None:
     assert not (REPO_ROOT / "azure-pipelines" / "deploy-prod.yml").exists()
+
+
+def test_contracts_prerequisite_stage_precedes_dependent_workflows() -> None:
+    workflows = {
+        "azure-pipelines/ci.yml": "Validate",
+        "azure-pipelines/security.yml": "Security",
+        "azure-pipelines/release.yml": "Release",
+    }
+
+    for path, dependent_stage in workflows.items():
+        text = read(path)
+        assert "- stage: ContractsPrerequisite" in text
+        assert f"- stage: {dependent_stage}" in text
+        assert "dependsOn: ContractsPrerequisite" in text
+        assert (
+            "python scripts/verify_pinned_dependency.py --package asset-allocation-contracts --mode published"
+            in text
+        )
+        assert text.index("- stage: ContractsPrerequisite") < text.index(f"- stage: {dependent_stage}")
