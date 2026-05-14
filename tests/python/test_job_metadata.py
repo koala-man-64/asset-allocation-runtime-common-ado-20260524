@@ -84,7 +84,9 @@ def test_resolve_job_metadata_rejects_valid_looking_tags_for_unknown_jobs() -> N
     assert resolution.metadata.jobKey == "experimental-job"
     assert resolution.metadata.metadataSource == "tags"
     assert resolution.metadata.metadataStatus == "invalid"
-    assert resolution.errors == ("job metadata tags do not have a legacy catalog entry",)
+    assert resolution.errors == (
+        "job metadata tags do not have a legacy catalog entry",
+    )
 
 
 def test_validate_job_metadata_tags_blocks_catalog_drift() -> None:
@@ -116,10 +118,22 @@ def test_validate_job_metadata_tags_blocks_catalog_drift() -> None:
 def test_catalog_includes_required_strategy_compute_and_reconcile_jobs() -> None:
     assert "gold-regime-job" in catalog_job_names()
     assert expected_job_metadata("gold-regime-job").jobCategory == "strategy-compute"  # type: ignore[union-attr]
-    assert expected_job_metadata("platinum-rankings-job").jobCategory == "strategy-compute"  # type: ignore[union-attr]
+    assert (
+        expected_job_metadata("platinum-rankings-job").jobCategory == "strategy-compute"
+    )  # type: ignore[union-attr]
     assert expected_job_metadata("backtests-job").jobCategory == "strategy-compute"  # type: ignore[union-attr]
-    assert expected_job_metadata("backtests-reconcile-job").jobCategory == "operational-support"  # type: ignore[union-attr]
-    assert expected_job_metadata("results-reconcile-job").jobCategory == "operational-support"  # type: ignore[union-attr]
+    assert (
+        expected_job_metadata("backtests-reconcile-job").jobCategory
+        == "operational-support"
+    )  # type: ignore[union-attr]
+    assert (
+        expected_job_metadata("results-reconcile-job").jobCategory
+        == "operational-support"
+    )  # type: ignore[union-attr]
+    assert (
+        expected_job_metadata("intraday-on-demand-refresh-job").jobKey
+        == "intraday-on-demand-refresh"
+    )  # type: ignore[union-attr]
 
 
 def test_catalog_includes_consolidated_bronze_quiver_job() -> None:
