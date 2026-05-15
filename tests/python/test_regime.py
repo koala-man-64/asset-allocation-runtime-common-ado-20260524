@@ -9,6 +9,7 @@ from asset_allocation_runtime_common.domain.regime import (
     classify_regime_row,
     compute_curve_state,
     compute_trend_state,
+    evaluate_regime_activation,
     next_business_session,
 )
 
@@ -75,6 +76,79 @@ def test_classify_regime_row_marks_unclassified_when_inputs_are_incomplete() -> 
 def test_next_business_session_skips_weekends_and_market_holidays() -> None:
     assert next_business_session(pd.Timestamp("2026-03-06").date()).isoformat() == "2026-03-09"
     assert next_business_session(pd.Timestamp("2026-04-02").date()).isoformat() == "2026-04-06"
+
+
+def _decision_payload(decision):
+    dump = getattr(decision, "model_dump", None)
+    return dump(mode="json") if callable(dump) else dict(decision)
+
+
+def test_evaluate_regime_activation_applies_precedence() -> None:
+    policy = {
+        "modelName": "default-regime",
+        "modelVersion": 3,
+        "mode": "activation_gate",
+        "activation": {
+            "allowedRegimes": ["trending_up", "low_volatility"],
+            "blockedRegimes": ["liquidity_stress"],
+            "honorModelHalt": True,
+            "blockWhenUnclassified": True,
+            "inactiveAction": "target_zero",
+        },
+    }
+
+    halted = _decision_payload(
+        evaluate_regime_activation(
+            policy,
+            {
+                "as_of_date": "2026-05-15",
+                "effective_from_date": "2026-05-15",
+                "active_regimes": ["trending_up", "liquidity_stress"],
+                "halt_flag": True,
+                "halt_reason": "stress_cluster",
+            },
+        )
+    )
+    assert halted["state"] == "inactive"
+    assert halted["reasonCode"] == "model_halt"
+    assert halted["targetWeightMultiplier"] == 0.0
+
+    blocked = _decision_payload(
+        evaluate_regime_activation(policy, {"active_regimes": ["liquidity_stress"], "halt_flag": False})
+    )
+    assert blocked["state"] == "inactive"
+    assert blocked["reasonCode"] == "blocked_regime"
+
+    not_allowed = _decision_payload(
+        evaluate_regime_activation(policy, {"active_regimes": ["mean_reverting"], "halt_flag": False})
+    )
+    assert not_allowed["state"] == "inactive"
+    assert not_allowed["reasonCode"] == "not_allowed_regime"
+
+    active = _decision_payload(
+        evaluate_regime_activation(policy, {"active_regimes": ["low_volatility"], "halt_flag": False})
+    )
+    assert active["state"] == "active"
+    assert active["reasonCode"] == "allowed_regime"
+    assert active["targetWeightMultiplier"] == 1.0
+
+
+def test_evaluate_regime_activation_treats_missing_snapshot_as_unknown() -> None:
+    decision = _decision_payload(
+        evaluate_regime_activation(
+            {
+                "modelName": "default-regime",
+                "modelVersion": 3,
+                "mode": "activation_gate",
+                "activation": {"blockedRegimes": ["liquidity_stress"]},
+            },
+            None,
+        )
+    )
+
+    assert decision["state"] == "unknown"
+    assert decision["reasonCode"] == "missing_regime_snapshot"
+    assert decision["targetWeightMultiplier"] == 1.0
 
 
 def test_build_regime_outputs_emits_normalized_history_latest_and_enter_exit_transitions() -> None:
