@@ -18,6 +18,7 @@ RegimeSignal = contracts_regime.RegimeSignal
 RegimeSignalConfig = contracts_regime.RegimeSignalConfig
 RegimeSignalState = contracts_regime.RegimeSignalState
 RegimeTransitionType = contracts_regime.RegimeTransitionType
+RegimeActivationDecision = getattr(contracts_regime, "RegimeActivationDecision", None)
 TrendState = contracts_regime.TrendState
 CANONICAL_DEFAULT_REGIME_VERSION = getattr(contracts_regime, "CANONICAL_DEFAULT_REGIME_VERSION", 3)
 
@@ -51,6 +52,7 @@ __all__ = [
     "CANONICAL_DEFAULT_REGIME_VERSION",
     "RegimeModelConfig",
     "RegimePolicy",
+    "RegimeActivationDecision",
     "RegimeSignal",
     "RegimeSignalConfig",
     "RegimeSignalState",
@@ -63,6 +65,7 @@ __all__ = [
     "compute_curve_state",
     "compute_trend_state",
     "default_regime_model_config",
+    "evaluate_regime_activation",
     "next_business_session",
 ]
 
@@ -92,6 +95,142 @@ def canonical_default_regime_config_errors(
 
 def default_regime_model_config() -> dict[str, Any]:
     return canonical_default_regime_model_config()
+
+
+def _mapping_value(source: Any, *names: str, default: Any = None) -> Any:
+    if source is None:
+        return default
+    if isinstance(source, Mapping):
+        for name in names:
+            if name in source:
+                return source[name]
+        return default
+    for name in names:
+        if hasattr(source, name):
+            return getattr(source, name)
+    return default
+
+
+def _activation_decision(**payload: Any) -> Any:
+    model = RegimeActivationDecision
+    if model is None:
+        return payload
+    return model.model_validate(payload)
+
+
+def _activation_payload(policy: Any) -> Mapping[str, Any] | Any | None:
+    return _mapping_value(policy, "activation", default=None)
+
+
+def _regime_codes(value: Any) -> list[str]:
+    codes: list[str] = []
+    for item in value or []:
+        code = str(item or "").strip()
+        if code and code not in codes:
+            codes.append(code)
+    return codes
+
+
+def evaluate_regime_activation(policy: Any, regime_snapshot: Any) -> Any:
+    """Evaluate whether a regime policy leaves a strategy active at a decision point."""
+
+    mode = str(_mapping_value(policy, "mode", default="observe_only") or "observe_only").strip() or "observe_only"
+    model_name = str(
+        _mapping_value(policy, "modelName", "model_name", default=DEFAULT_REGIME_MODEL_NAME)
+        or DEFAULT_REGIME_MODEL_NAME
+    ).strip() or DEFAULT_REGIME_MODEL_NAME
+    model_version = _mapping_value(policy, "modelVersion", "model_version", default=None)
+    if model_version is not None:
+        model_version = int(model_version)
+
+    if mode != "activation_gate":
+        return _activation_decision(
+            state="active",
+            reasonCode="observe_only",
+            inactiveAction=None,
+            targetWeightMultiplier=1.0,
+            modelName=model_name,
+            modelVersion=model_version,
+            asOfDate=None,
+            effectiveFromDate=None,
+            activeRegimes=[],
+            haltFlag=False,
+            haltReason=None,
+        )
+
+    activation = _activation_payload(policy)
+    inactive_action = _mapping_value(activation, "inactiveAction", "inactive_action", default="target_zero")
+
+    if not regime_snapshot:
+        return _activation_decision(
+            state="unknown",
+            reasonCode="missing_regime_snapshot",
+            inactiveAction=inactive_action,
+            targetWeightMultiplier=1.0,
+            modelName=model_name,
+            modelVersion=model_version,
+            asOfDate=None,
+            effectiveFromDate=None,
+            activeRegimes=[],
+            haltFlag=False,
+            haltReason=None,
+        )
+
+    active_regimes = _regime_codes(_mapping_value(regime_snapshot, "activeRegimes", "active_regimes", default=[]))
+    halt_flag = bool(_mapping_value(regime_snapshot, "haltFlag", "halt_flag", default=False))
+    halt_reason = _mapping_value(regime_snapshot, "haltReason", "halt_reason", default=None)
+    as_of_date = _mapping_value(regime_snapshot, "asOfDate", "as_of_date", default=None)
+    effective_from_date = _mapping_value(
+        regime_snapshot,
+        "effectiveFromDate",
+        "effective_from_date",
+        default=None,
+    )
+
+    def inactive(reason_code: str) -> Any:
+        return _activation_decision(
+            state="inactive",
+            reasonCode=reason_code,
+            inactiveAction=inactive_action,
+            targetWeightMultiplier=0.0,
+            modelName=model_name,
+            modelVersion=model_version,
+            asOfDate=as_of_date,
+            effectiveFromDate=effective_from_date,
+            activeRegimes=active_regimes,
+            haltFlag=halt_flag,
+            haltReason=halt_reason,
+        )
+
+    if bool(_mapping_value(activation, "honorModelHalt", "honor_model_halt", default=True)) and halt_flag:
+        return inactive("model_halt")
+
+    if bool(_mapping_value(activation, "blockWhenUnclassified", "block_when_unclassified", default=True)) and (
+        not active_regimes or "unclassified" in active_regimes
+    ):
+        return inactive("unclassified")
+
+    blocked = set(_regime_codes(_mapping_value(activation, "blockedRegimes", "blocked_regimes", default=[])))
+    if blocked.intersection(active_regimes):
+        return inactive("blocked_regime")
+
+    allowed = set(_regime_codes(_mapping_value(activation, "allowedRegimes", "allowed_regimes", default=[])))
+    if allowed and not allowed.intersection(active_regimes):
+        return inactive("not_allowed_regime")
+
+    return _activation_decision(
+        state="active",
+        reasonCode="allowed_regime",
+        inactiveAction=None,
+        targetWeightMultiplier=1.0,
+        modelName=model_name,
+        modelVersion=model_version,
+        asOfDate=as_of_date,
+        effectiveFromDate=effective_from_date,
+        activeRegimes=active_regimes,
+        haltFlag=halt_flag,
+        haltReason=halt_reason,
+    )
 
 
 def _resolve_regime_config(config: RegimeModelConfig | Mapping[str, Any] | None = None) -> RegimeModelConfig:
