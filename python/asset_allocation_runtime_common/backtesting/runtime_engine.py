@@ -18,9 +18,10 @@ from asset_allocation_runtime_common import BACKTEST_RESULTS_SCHEMA_VERSION, per
 
 from asset_allocation_runtime_common.backtest_repository import BacktestRepository
 from asset_allocation_runtime_common.shared_core.postgres import connect
+from asset_allocation_runtime_common.domain.regime import evaluate_regime_gate
 from asset_allocation_runtime_common.ranking_engine import service as ranking_service
 from asset_allocation_runtime_common.ranking_engine.contracts import RankingSchemaConfig
-from asset_allocation_contracts.regime import DEFAULT_REGIME_MODEL_NAME, RegimePolicy
+from asset_allocation_contracts.regime import DEFAULT_REGIME_MODEL_NAME
 from asset_allocation_runtime_common.regime_repository import RegimeRepository
 from asset_allocation_runtime_common.ranking_repository import RankingRepository
 from asset_allocation_runtime_common.strategy_engine import StrategyConfig, UniverseDefinition
@@ -951,25 +952,36 @@ def _resolve_regime_revision(
     regime_model_name: str | None = None,
     regime_model_version: int | None = None,
 ) -> tuple[str | None, int | None, dict[str, Any] | None]:
-    policy = strategy_config.regimePolicy
-    if policy is None:
+    source = strategy_config.regimeSource
+    legacy_policy = strategy_config.regimePolicy
+    if source is None and legacy_policy is None:
         return None, None, None
 
-    resolved_name = str(regime_model_name or policy.modelName or DEFAULT_REGIME_MODEL_NAME).strip()
+    resolved_name = str(
+        regime_model_name
+        or getattr(source, "modelName", None)
+        or getattr(legacy_policy, "modelName", None)
+        or DEFAULT_REGIME_MODEL_NAME
+    ).strip()
     if not resolved_name:
         resolved_name = DEFAULT_REGIME_MODEL_NAME
-    if resolved_name == DEFAULT_REGIME_MODEL_NAME and getattr(policy, "mode", None) != "observe_only":
-        raise ValueError("default-regime requires regimePolicy.mode='observe_only'.")
 
     repo = RegimeRepository(dsn)
-    revision = (
-        repo.get_regime_model_revision(resolved_name, version=regime_model_version)
+    resolved_version = (
+        regime_model_version
         if regime_model_version is not None
+        else getattr(source, "modelVersion", None)
+        if source is not None
+        else getattr(legacy_policy, "modelVersion", None)
+    )
+    revision = (
+        repo.get_regime_model_revision(resolved_name, version=resolved_version)
+        if resolved_version is not None
         else repo.get_active_regime_model_revision(resolved_name)
     )
     if not revision:
-        if regime_model_version is not None:
-            raise ValueError(f"Regime model '{resolved_name}' version '{regime_model_version}' not found.")
+        if resolved_version is not None:
+            raise ValueError(f"Regime model '{resolved_name}' version '{resolved_version}' not found.")
         raise ValueError(f"Regime model '{resolved_name}' does not have an active revision.")
     return resolved_name, int(revision["version"]), dict(revision.get("config") or {})
 
@@ -1162,10 +1174,10 @@ def _load_regime_schedule_map(
 
 
 def _regime_context_for_session(
-    policy: RegimePolicy | None,
+    regime_source: Any,
     regime_row: dict[str, Any] | None,
 ) -> dict[str, Any]:
-    if policy is None or not regime_row:
+    if regime_source is None or not regime_row:
         return {
             "primary_regime_code": None,
             "halt_flag": False,
@@ -1190,6 +1202,36 @@ def _regime_context_for_session(
         "active_regimes": active_regimes,
         "signals": signals,
     }
+
+
+def _decision_payload(decision: Any) -> dict[str, Any]:
+    dump = getattr(decision, "model_dump", None)
+    if callable(dump):
+        return dict(dump(mode="json"))
+    if isinstance(decision, dict):
+        return dict(decision)
+    return {}
+
+
+def _gate_decision(
+    gate: Any,
+    regime_row: dict[str, Any] | None,
+    *,
+    model_name: str | None,
+    model_version: int | None,
+) -> dict[str, Any]:
+    return _decision_payload(
+        evaluate_regime_gate(
+            gate,
+            regime_row,
+            model_name=model_name,
+            model_version=model_version,
+        )
+    )
+
+
+def _gate_is_active(decision: dict[str, Any]) -> bool:
+    return str(decision.get("state") or "").strip() == "active"
 
 
 def _execute_trade(
@@ -1556,7 +1598,33 @@ def execute_backtest_run(
             price_bar_cache: dict[str, PriceBar] = {}
             _maybe_update_heartbeat(repo, run_id=run_id, state=heartbeat_state, phase="bar_loop")
             regime_row = regime_schedule_map.get(session_date)
-            regime_context = _regime_context_for_session(definition.strategy_config.regimePolicy, regime_row)
+            regime_context = _regime_context_for_session(definition.strategy_config.regimeSource, regime_row)
+            ranking_gate_decision = _gate_decision(
+                definition.ranking_schema.regimeGate,
+                regime_row,
+                model_name=definition.regime_model_name,
+                model_version=definition.regime_model_version,
+            )
+            rebalance_gate_decision = _gate_decision(
+                definition.strategy_config.rebalancePolicy.regimeGate
+                if definition.strategy_config.rebalancePolicy is not None
+                else None,
+                regime_row,
+                model_name=definition.regime_model_name,
+                model_version=definition.regime_model_version,
+            )
+            risk_gate_decision = _gate_decision(
+                definition.strategy_config.riskRegimeGate,
+                regime_row,
+                model_name=definition.regime_model_name,
+                model_version=definition.regime_model_version,
+            )
+            exit_gate_decision = _gate_decision(
+                definition.strategy_config.exitRegimeGate,
+                regime_row,
+                model_name=definition.regime_model_name,
+                model_version=definition.regime_model_version,
+            )
             regime_trace_rows.append(
                 {
                     "date": current_ts.isoformat(),
@@ -1578,18 +1646,27 @@ def execute_backtest_run(
                     "halt_reason": regime_context["halt_reason"],
                     "active_regimes": list(regime_context["active_regimes"]),
                     "signals": list(regime_context["signals"]),
+                    "component_gates": {
+                        "ranking": ranking_gate_decision,
+                        "rebalance": rebalance_gate_decision,
+                        "risk": risk_gate_decision,
+                        "exit": exit_gate_decision,
+                    },
                 }
             )
             if not first_signal_computed:
-                initial_ranking = _score_snapshot(
-                    snapshot,
-                    definition=definition,
-                    rebalance_ts=current_ts,
-                    target_weight_multiplier=1.0,
-                )
-                initial_ranking_records = initial_ranking.to_dict("records")
-                selection_trace_rows.extend(initial_ranking_records)
-                pending_targets = _pending_targets_from_records(initial_ranking_records)
+                if _gate_is_active(ranking_gate_decision):
+                    initial_ranking = _score_snapshot(
+                        snapshot,
+                        definition=definition,
+                        rebalance_ts=current_ts,
+                        target_weight_multiplier=1.0,
+                    )
+                    initial_ranking_records = initial_ranking.to_dict("records")
+                    selection_trace_rows.extend(initial_ranking_records)
+                    pending_targets = _pending_targets_from_records(initial_ranking_records)
+                else:
+                    pending_targets = {}
                 first_signal_computed = True
                 continue
 
@@ -1607,7 +1684,7 @@ def execute_backtest_run(
                 market_equity_open += position.quantity * open_price
 
             target_qty_by_symbol: dict[str, float] = {}
-            if pending_targets:
+            if pending_targets and _gate_is_active(ranking_gate_decision) and _gate_is_active(rebalance_gate_decision):
                 target_qty_by_symbol = _target_quantities_for_pending_targets(
                     pending_targets,
                     snapshot_index=snapshot_index,
@@ -1678,6 +1755,9 @@ def execute_backtest_run(
                 if bar is None:
                     bar = _price_bar(current_ts, row)
                     price_bar_cache[symbol] = bar
+                if not _gate_is_active(exit_gate_decision):
+                    previous_close_by_symbol[symbol] = bar.close or previous_close_by_symbol.get(symbol, position.entry_price)
+                    continue
                 evaluation = evaluator.evaluate_bar(definition.strategy_config, position, bar)
                 advanced_position = evaluation.position_state
                 positions[symbol] = advanced_position
@@ -1764,15 +1844,18 @@ def execute_backtest_run(
             previous_equity = close_equity
 
             if index < len(session_schedule) - 1:
-                ranking = _score_snapshot(
-                    snapshot,
-                    definition=definition,
-                    rebalance_ts=current_ts,
-                    target_weight_multiplier=1.0,
-                )
-                ranking_records = ranking.to_dict("records")
-                selection_trace_rows.extend(ranking_records)
-                pending_targets = _pending_targets_from_records(ranking_records)
+                if _gate_is_active(ranking_gate_decision):
+                    ranking = _score_snapshot(
+                        snapshot,
+                        definition=definition,
+                        rebalance_ts=current_ts,
+                        target_weight_multiplier=1.0,
+                    )
+                    ranking_records = ranking.to_dict("records")
+                    selection_trace_rows.extend(ranking_records)
+                    pending_targets = _pending_targets_from_records(ranking_records)
+                else:
+                    pending_targets = {}
 
     timeseries = pd.DataFrame(timeseries_rows)
     trades = pd.DataFrame(trade_rows)
