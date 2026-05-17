@@ -3,6 +3,10 @@ from asset_allocation_runtime_common.market_data.gold_column_lookup_catalog impo
 from asset_allocation_runtime_common.market_data.gold_sync_contracts import GoldSyncResult, load_domain_sync_state
 from asset_allocation_runtime_common.market_data.market_symbols import REGIME_REQUIRED_MARKET_SYMBOLS
 from asset_allocation_runtime_common.market_data.pipeline import DataPaths, ListManager, ScraperRunner
+from asset_allocation_runtime_common.market_data.qmom_signals import (
+    QMOM_RESEARCH_SCORE_VERSION,
+    add_qmom_research_signals,
+)
 from asset_allocation_runtime_common.market_data.symbol_identity import (
     AmbiguousSymbolMappingError,
     InvalidSymbolInputError,
@@ -18,12 +22,14 @@ __all__ = [
     "GoldSyncResult",
     "InvalidSymbolInputError",
     "ListManager",
+    "QMOM_RESEARCH_SCORE_VERSION",
     "REGIME_REQUIRED_MARKET_SYMBOLS",
     "SUPPORTED_GOLD_LOOKUP_TABLES",
     "ScraperRunner",
     "SymbolIdentityResolutionError",
     "UnsupportedProviderSymbolError",
     "canonicalize_provider_symbol",
+    "add_qmom_research_signals",
     "load_domain_artifact",
     "load_domain_sync_state",
     "provider_symbol_for_query",
