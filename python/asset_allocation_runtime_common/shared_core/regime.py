@@ -66,6 +66,7 @@ __all__ = [
     "compute_trend_state",
     "default_regime_model_config",
     "evaluate_regime_activation",
+    "evaluate_regime_gate",
     "next_business_session",
 ]
 
@@ -231,6 +232,89 @@ def evaluate_regime_activation(policy: Any, regime_snapshot: Any) -> Any:
         haltFlag=halt_flag,
         haltReason=halt_reason,
     )
+
+
+def evaluate_regime_gate(
+    gate: Any,
+    regime_snapshot: Any,
+    *,
+    model_name: str | None = None,
+    model_version: int | None = None,
+) -> Any:
+    """Evaluate a reusable component gate against the current regime snapshot."""
+
+    resolved_model_name = str(model_name or DEFAULT_REGIME_MODEL_NAME).strip() or DEFAULT_REGIME_MODEL_NAME
+    resolved_model_version = int(model_version) if model_version is not None else None
+
+    if gate is None:
+        return _activation_decision(
+            state="active",
+            reasonCode="allowed_regime",
+            inactiveAction=None,
+            targetWeightMultiplier=1.0,
+            modelName=resolved_model_name,
+            modelVersion=resolved_model_version,
+            asOfDate=None,
+            effectiveFromDate=None,
+            activeRegimes=[],
+            haltFlag=False,
+            haltReason=None,
+        )
+
+    if not regime_snapshot:
+        return _activation_decision(
+            state="inactive",
+            reasonCode="missing_regime_snapshot",
+            inactiveAction=None,
+            targetWeightMultiplier=0.0,
+            modelName=resolved_model_name,
+            modelVersion=resolved_model_version,
+            asOfDate=None,
+            effectiveFromDate=None,
+            activeRegimes=[],
+            haltFlag=False,
+            haltReason=None,
+        )
+
+    active_regimes = _regime_codes(_mapping_value(regime_snapshot, "activeRegimes", "active_regimes", default=[]))
+    halt_flag = bool(_mapping_value(regime_snapshot, "haltFlag", "halt_flag", default=False))
+    halt_reason = _mapping_value(regime_snapshot, "haltReason", "halt_reason", default=None)
+    as_of_date = _mapping_value(regime_snapshot, "asOfDate", "as_of_date", default=None)
+    effective_from_date = _mapping_value(
+        regime_snapshot,
+        "effectiveFromDate",
+        "effective_from_date",
+        default=None,
+    )
+    blocked = set(_regime_codes(_mapping_value(gate, "inactiveInRegimes", "inactive_in_regimes", default=[])))
+    allowed = set(_regime_codes(_mapping_value(gate, "activeInRegimes", "active_in_regimes", default=[])))
+
+    def decision(*, state: str, reason_code: str, multiplier: float) -> Any:
+        return _activation_decision(
+            state=state,
+            reasonCode=reason_code,
+            inactiveAction=None,
+            targetWeightMultiplier=multiplier,
+            modelName=resolved_model_name,
+            modelVersion=resolved_model_version,
+            asOfDate=as_of_date,
+            effectiveFromDate=effective_from_date,
+            activeRegimes=active_regimes,
+            haltFlag=halt_flag,
+            haltReason=halt_reason,
+        )
+
+    if halt_flag:
+        return decision(state="inactive", reason_code="model_halt", multiplier=0.0)
+    if not active_regimes:
+        return decision(state="inactive", reason_code="missing_active_regimes", multiplier=0.0)
+    if "unclassified" in active_regimes:
+        return decision(state="inactive", reason_code="unclassified", multiplier=0.0)
+    if blocked.intersection(active_regimes):
+        return decision(state="inactive", reason_code="blocked_regime", multiplier=0.0)
+    if allowed and not allowed.intersection(active_regimes):
+        return decision(state="inactive", reason_code="not_allowed_regime", multiplier=0.0)
+    return decision(state="active", reason_code="allowed_regime", multiplier=1.0)
 
 
 def _resolve_regime_config(config: RegimeModelConfig | Mapping[str, Any] | None = None) -> RegimeModelConfig:

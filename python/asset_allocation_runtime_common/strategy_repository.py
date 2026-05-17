@@ -19,6 +19,11 @@ def normalize_strategy_config_document(config: Any) -> dict[str, Any]:
         else:
             regime_policy.pop("enabled", None)
             normalized["regimePolicy"] = regime_policy
+            if normalized.get("regimeSource") in (None, {}):
+                normalized["regimeSource"] = {
+                    "modelName": regime_policy.get("modelName") or "default-regime",
+                    "modelVersion": regime_policy.get("modelVersion"),
+                }
 
     raw_exits = normalized.get("exits")
     if isinstance(raw_exits, list):
