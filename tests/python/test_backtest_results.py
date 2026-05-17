@@ -144,6 +144,8 @@ def test_persist_backtest_results_writes_all_tables_and_marks_run_ready(monkeypa
                 "cash_after": 98998.5,
                 "position_id": "pos-1",
                 "trade_role": "entry",
+                "requested_target_weight": 0.5,
+                "executed_target_weight": 0.35,
             }
         ]
     )
@@ -284,6 +286,8 @@ def test_persist_backtest_results_writes_all_tables_and_marks_run_ready(monkeypa
             "approval_readiness": "research_only",
             "data_quality_event_count": 1,
             "policy_event_count": 1,
+            "requested_residual_cash_weight": 0.0,
+            "executed_residual_cash_weight": 0.15,
         },
         timeseries_rows=timeseries_rows,
         rolling_metric_rows=rolling_rows,
@@ -295,7 +299,7 @@ def test_persist_backtest_results_writes_all_tables_and_marks_run_ready(monkeypa
         data_quality_event_rows=data_quality_event_rows,
     )
 
-    assert backtest_results.BACKTEST_RESULTS_SCHEMA_VERSION == 7
+    assert backtest_results.BACKTEST_RESULTS_SCHEMA_VERSION == 8
     assert timeseries_rows.iterations == 1
     assert rolling_rows.iterations == 1
     assert trade_rows.iterations == 1
@@ -318,7 +322,7 @@ def test_persist_backtest_results_writes_all_tables_and_marks_run_ready(monkeypa
     assert cursor.copied_tables["core.backtest_timeseries"][1][5] == 0.0095
     assert cursor.copied_tables["core.backtest_rolling_metrics"][0][2] == 63
     assert cursor.copied_tables["core.backtest_rolling_metrics"][0][3] == 63
-    assert cursor.copied_tables["core.backtest_trades"][0][-2:] == ["pos-1", "entry"]
+    assert cursor.copied_tables["core.backtest_trades"][0][-4:] == ["pos-1", "entry", 0.5, 0.35]
     assert cursor.copied_tables["core.backtest_closed_positions"][0][1] == "pos-1"
     regime_trace_row = cursor.copied_tables["core.backtest_regime_trace"][0]
     assert regime_trace_row[7] == "trending_up"
@@ -347,13 +351,15 @@ def test_persist_backtest_results_writes_all_tables_and_marks_run_ready(monkeypa
     ]
     assert json.loads(data_quality_event_row[-1]) == {"available_at": "2026-03-03T14:37:00+00:00"}
     summary_insert = next(params for sql, params in cursor.executed if "INSERT INTO core.backtest_run_summary" in sql)
-    assert summary_insert[-6:] == [
+    assert summary_insert[-8:] == [
         "strict_passed",
         "simple_bps",
         "not_tca_grade",
         "research_only",
         1,
         1,
+        0.0,
+        0.15,
     ]
     delete_tables = [
         " ".join(sql.split()).split("DELETE FROM ", 1)[1].split(" WHERE ", 1)[0]

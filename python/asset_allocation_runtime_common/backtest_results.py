@@ -6,7 +6,7 @@ from typing import Any, Callable, Iterable, Sequence
 from asset_allocation_runtime_common.postgres import connect, copy_rows
 
 
-BACKTEST_RESULTS_SCHEMA_VERSION = 7
+BACKTEST_RESULTS_SCHEMA_VERSION = 8
 
 _SUMMARY_COLUMNS = [
     "run_id",
@@ -46,6 +46,8 @@ _SUMMARY_COLUMNS = [
     "approval_readiness",
     "data_quality_event_count",
     "policy_event_count",
+    "requested_residual_cash_weight",
+    "executed_residual_cash_weight",
 ]
 _TIMESERIES_COLUMNS = [
     "run_id",
@@ -92,6 +94,8 @@ _TRADE_COLUMNS = [
     "cash_after",
     "position_id",
     "trade_role",
+    "requested_target_weight",
+    "executed_target_weight",
 ]
 _CLOSED_POSITION_COLUMNS = [
     "run_id",
@@ -149,6 +153,10 @@ _POLICY_EVENT_COLUMNS = [
     "observed_value",
     "threshold_value",
     "action",
+    "requested_target_weight",
+    "executed_target_weight",
+    "requested_residual_cash_weight",
+    "executed_residual_cash_weight",
     "details",
 ]
 _DATA_QUALITY_EVENT_COLUMNS = [
@@ -211,6 +219,8 @@ def _build_summary_row(run_id: str, summary: dict[str, Any]) -> list[Any]:
         summary.get("approval_readiness"),
         summary.get("data_quality_event_count"),
         summary.get("policy_event_count"),
+        summary.get("requested_residual_cash_weight"),
+        summary.get("executed_residual_cash_weight"),
     ]
 
 
@@ -270,6 +280,8 @@ def _build_trade_row(run_id: str, row: dict[str, Any], index: int) -> list[Any]:
         row.get("cash_after"),
         row.get("position_id"),
         row.get("trade_role"),
+        row.get("requested_target_weight"),
+        row.get("executed_target_weight"),
     ]
 
 
@@ -339,6 +351,10 @@ def _build_policy_event_row(run_id: str, row: dict[str, Any], index: int) -> lis
         row.get("observed_value"),
         row.get("threshold_value"),
         row.get("action"),
+        row.get("requested_target_weight"),
+        row.get("executed_target_weight"),
+        row.get("requested_residual_cash_weight"),
+        row.get("executed_residual_cash_weight"),
         json.dumps(dict(row.get("details") or {}), sort_keys=True),
     ]
 
@@ -464,9 +480,11 @@ def persist_backtest_results(
                     execution_model_quality,
                     approval_readiness,
                     data_quality_event_count,
-                    policy_event_count
+                    policy_event_count,
+                    requested_residual_cash_weight,
+                    executed_residual_cash_weight
                 )
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 _build_summary_row(run_id, summary),
             )
