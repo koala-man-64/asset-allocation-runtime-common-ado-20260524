@@ -7,6 +7,10 @@ from asset_allocation_runtime_common.market_data.qmom_signals import (
     QMOM_RESEARCH_SCORE_VERSION,
     add_qmom_research_signals,
 )
+from asset_allocation_runtime_common.market_data.runner_signals import (
+    RUNNER_DISCOVERY_SIGNAL_VERSION,
+    add_runner_discovery_signals,
+)
 from asset_allocation_runtime_common.market_data.symbol_identity import (
     AmbiguousSymbolMappingError,
     InvalidSymbolInputError,
@@ -24,10 +28,12 @@ __all__ = [
     "ListManager",
     "QMOM_RESEARCH_SCORE_VERSION",
     "REGIME_REQUIRED_MARKET_SYMBOLS",
+    "RUNNER_DISCOVERY_SIGNAL_VERSION",
     "SUPPORTED_GOLD_LOOKUP_TABLES",
     "ScraperRunner",
     "SymbolIdentityResolutionError",
     "UnsupportedProviderSymbolError",
+    "add_runner_discovery_signals",
     "canonicalize_provider_symbol",
     "add_qmom_research_signals",
     "load_domain_artifact",
