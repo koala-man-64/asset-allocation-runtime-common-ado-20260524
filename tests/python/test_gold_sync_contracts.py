@@ -181,3 +181,51 @@ def test_market_lookup_catalog_covers_runner_discovery_columns() -> None:
         "runner_failed_breakout_1d",
     ):
         assert column in market_columns
+
+
+def test_quiver_wall_street_bets_sync_config_uses_daily_symbol_date_contract() -> None:
+    config = sync.get_sync_config("quiver-wall-street-bets")
+    prepared = sync._prepare_frame(  # type: ignore[attr-defined]
+        pd.DataFrame(
+            {
+                "as_of_date": [pd.Timestamp("2026-02-28")],
+                "symbol": ["tsla"],
+                "mentions_30d": [42],
+                "mentions_90d": [105],
+                "active_days_30d": [12],
+                "active_days_90d": [28],
+            }
+        ),
+        config=config,
+    )
+
+    row = prepared.iloc[0]
+    assert config.table == "gold.quiver_wall_street_bets_daily"
+    assert row["as_of_date"] == date(2026, 2, 28)
+    assert row["symbol"] == "TSLA"
+    assert int(row["mentions_30d"]) == 42
+    assert int(row["active_days_90d"]) == 28
+
+
+def test_quiver_lookup_catalog_covers_serving_tables() -> None:
+    columns = lookup_catalog.expected_gold_lookup_columns()["quiver_wall_street_bets_daily"]
+
+    assert "mentions_30d" in columns
+    assert "mentions_90d" in columns
+    assert "active_days_30d" in columns
+    assert "active_days_90d" in columns
+
+
+def test_quiver_congress_holdings_sync_config_exists_for_future_postgres_cutover() -> None:
+    config = sync.get_sync_config("quiver-congress-holdings")
+
+    assert config.table == "gold.quiver_congress_holdings_daily"
+    assert config.date_column == "as_of_date"
+    assert config.columns == (
+        "as_of_date",
+        "symbol",
+        "holding_count_30d",
+        "holding_count_90d",
+        "active_days_30d",
+        "active_days_90d",
+    )

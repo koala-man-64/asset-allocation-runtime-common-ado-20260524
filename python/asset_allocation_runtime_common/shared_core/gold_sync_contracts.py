@@ -370,6 +370,141 @@ _PRICE_TARGET_INTEGER_COLUMNS = frozenset(
     }
 )
 
+_QUIVER_POLITICAL_TRADING_COLUMNS: tuple[str, ...] = (
+    "as_of_date",
+    "symbol",
+    "purchase_count_30d",
+    "purchase_count_90d",
+    "sale_count_30d",
+    "sale_count_90d",
+    "net_amount_proxy_30d",
+    "net_amount_proxy_90d",
+    "senate_count_30d",
+    "senate_count_90d",
+    "house_count_30d",
+    "house_count_90d",
+)
+_QUIVER_POLITICAL_TRADING_INTEGER_COLUMNS = frozenset(
+    {
+        "purchase_count_30d",
+        "purchase_count_90d",
+        "sale_count_30d",
+        "sale_count_90d",
+        "senate_count_30d",
+        "senate_count_90d",
+        "house_count_30d",
+        "house_count_90d",
+    }
+)
+
+_QUIVER_GOVERNMENT_CONTRACTS_COLUMNS: tuple[str, ...] = (
+    "as_of_date",
+    "symbol",
+    "award_count_30d",
+    "award_count_90d",
+    "award_amount_30d",
+    "award_amount_90d",
+    "large_award_flag_30d",
+    "large_award_flag_90d",
+)
+_QUIVER_GOVERNMENT_CONTRACTS_INTEGER_COLUMNS = frozenset(
+    {
+        "award_count_30d",
+        "award_count_90d",
+        "large_award_flag_30d",
+        "large_award_flag_90d",
+    }
+)
+
+_QUIVER_INSIDER_TRADING_COLUMNS: tuple[str, ...] = (
+    "as_of_date",
+    "symbol",
+    "buy_count_30d",
+    "buy_count_90d",
+    "sell_count_30d",
+    "sell_count_90d",
+    "notional_proxy_30d",
+    "notional_proxy_90d",
+)
+_QUIVER_INSIDER_TRADING_INTEGER_COLUMNS = frozenset(
+    {
+        "buy_count_30d",
+        "buy_count_90d",
+        "sell_count_30d",
+        "sell_count_90d",
+    }
+)
+
+_QUIVER_INSTITUTIONAL_HOLDING_CHANGES_COLUMNS: tuple[str, ...] = (
+    "as_of_date",
+    "symbol",
+    "breadth_30d",
+    "breadth_90d",
+    "net_change_pct_30d",
+    "net_change_pct_90d",
+    "abs_change_pct_30d",
+    "abs_change_pct_90d",
+    "held_normalized_30d",
+    "held_normalized_90d",
+)
+_QUIVER_INSTITUTIONAL_HOLDING_CHANGES_INTEGER_COLUMNS = frozenset(
+    {
+        "breadth_30d",
+        "breadth_90d",
+    }
+)
+
+_QUIVER_WALL_STREET_BETS_COLUMNS: tuple[str, ...] = (
+    "as_of_date",
+    "symbol",
+    "mentions_30d",
+    "mentions_90d",
+    "active_days_30d",
+    "active_days_90d",
+)
+_QUIVER_WALL_STREET_BETS_INTEGER_COLUMNS = frozenset(
+    {
+        "mentions_30d",
+        "mentions_90d",
+        "active_days_30d",
+        "active_days_90d",
+    }
+)
+
+_QUIVER_PATENTS_COLUMNS: tuple[str, ...] = (
+    "as_of_date",
+    "symbol",
+    "patent_count_30d",
+    "patent_count_90d",
+    "active_days_30d",
+    "active_days_90d",
+)
+_QUIVER_PATENTS_INTEGER_COLUMNS = frozenset(
+    {
+        "patent_count_30d",
+        "patent_count_90d",
+        "active_days_30d",
+        "active_days_90d",
+    }
+)
+
+_QUIVER_CONGRESS_HOLDINGS_COLUMNS: tuple[str, ...] = (
+    "as_of_date",
+    "symbol",
+    "holding_count_30d",
+    "holding_count_90d",
+    "active_days_30d",
+    "active_days_90d",
+)
+_QUIVER_CONGRESS_HOLDINGS_INTEGER_COLUMNS = frozenset(
+    {
+        "holding_count_30d",
+        "holding_count_90d",
+        "active_days_30d",
+        "active_days_90d",
+    }
+)
+
 
 @dataclass(frozen=True)
 class GoldSyncConfig:
@@ -462,6 +597,62 @@ _DOMAIN_CONFIGS: dict[str, GoldSyncConfig] = {
         date_columns=("obs_date",),
         columns=_PRICE_TARGET_COLUMNS,
         integer_columns=_PRICE_TARGET_INTEGER_COLUMNS,
+    ),
+    "quiver-political-trading": GoldSyncConfig(
+        domain="quiver-political-trading",
+        table="gold.quiver_political_trading_daily",
+        date_column="as_of_date",
+        date_columns=("as_of_date",),
+        columns=_QUIVER_POLITICAL_TRADING_COLUMNS,
+        integer_columns=_QUIVER_POLITICAL_TRADING_INTEGER_COLUMNS,
+    ),
+    "quiver-government-contracts": GoldSyncConfig(
+        domain="quiver-government-contracts",
+        table="gold.quiver_government_contracts_daily",
+        date_column="as_of_date",
+        date_columns=("as_of_date",),
+        columns=_QUIVER_GOVERNMENT_CONTRACTS_COLUMNS,
+        integer_columns=_QUIVER_GOVERNMENT_CONTRACTS_INTEGER_COLUMNS,
+    ),
+    "quiver-insider-trading": GoldSyncConfig(
+        domain="quiver-insider-trading",
+        table="gold.quiver_insider_trading_daily",
+        date_column="as_of_date",
+        date_columns=("as_of_date",),
+        columns=_QUIVER_INSIDER_TRADING_COLUMNS,
+        integer_columns=_QUIVER_INSIDER_TRADING_INTEGER_COLUMNS,
+    ),
+    "quiver-institutional-holding-changes": GoldSyncConfig(
+        domain="quiver-institutional-holding-changes",
+        table="gold.quiver_institutional_holding_changes_daily",
+        date_column="as_of_date",
+        date_columns=("as_of_date",),
+        columns=_QUIVER_INSTITUTIONAL_HOLDING_CHANGES_COLUMNS,
+        integer_columns=_QUIVER_INSTITUTIONAL_HOLDING_CHANGES_INTEGER_COLUMNS,
+    ),
+    "quiver-wall-street-bets": GoldSyncConfig(
+        domain="quiver-wall-street-bets",
+        table="gold.quiver_wall_street_bets_daily",
+        date_column="as_of_date",
+        date_columns=("as_of_date",),
+        columns=_QUIVER_WALL_STREET_BETS_COLUMNS,
+        integer_columns=_QUIVER_WALL_STREET_BETS_INTEGER_COLUMNS,
+    ),
+    "quiver-patents": GoldSyncConfig(
+        domain="quiver-patents",
+        table="gold.quiver_patents_daily",
+        date_column="as_of_date",
+        date_columns=("as_of_date",),
+        columns=_QUIVER_PATENTS_COLUMNS,
+        integer_columns=_QUIVER_PATENTS_INTEGER_COLUMNS,
+    ),
+    "quiver-congress-holdings": GoldSyncConfig(
+        domain="quiver-congress-holdings",
+        table="gold.quiver_congress_holdings_daily",
+        date_column="as_of_date",
+        date_columns=("as_of_date",),
+        columns=_QUIVER_CONGRESS_HOLDINGS_COLUMNS,
+        integer_columns=_QUIVER_CONGRESS_HOLDINGS_INTEGER_COLUMNS,
     ),
 }
 
