@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 import pandas as pd
+import pytest
 
 from asset_allocation_runtime_common.domain.regime import (
     build_regime_outputs,
@@ -152,36 +153,15 @@ def test_evaluate_regime_activation_treats_missing_snapshot_as_unknown() -> None
     assert decision["targetWeightMultiplier"] == 1.0
 
 
-def test_evaluate_regime_gate_fails_closed_for_missing_or_unclassified_context() -> None:
-    gate = {
-        "activeInRegimes": ["trending_up", "low_volatility"],
-        "inactiveInRegimes": ["liquidity_stress"],
-    }
+def test_evaluate_regime_gate_requires_snapshot_for_blocked_lists() -> None:
+    gate = {"blockedRegimes": ["liquidity_stress"]}
 
-    missing = _decision_payload(
+    with pytest.raises(ValueError, match="regime snapshot is required"):
         evaluate_regime_gate(gate, None, model_name="default-regime", model_version=3)
-    )
-    assert missing["state"] == "inactive"
-    assert missing["reasonCode"] == "missing_regime_snapshot"
-    assert missing["targetWeightMultiplier"] == 0.0
-
-    unclassified = _decision_payload(
-        evaluate_regime_gate(
-            gate,
-            {"active_regimes": ["unclassified"], "halt_flag": False},
-            model_name="default-regime",
-            model_version=3,
-        )
-    )
-    assert unclassified["state"] == "inactive"
-    assert unclassified["reasonCode"] == "unclassified"
 
 
-def test_evaluate_regime_gate_applies_allow_and_block_lists() -> None:
-    gate = {
-        "activeInRegimes": ["trending_up", "low_volatility"],
-        "inactiveInRegimes": ["liquidity_stress"],
-    }
+def test_evaluate_regime_gate_blocks_only_explicit_blocked_regimes() -> None:
+    gate = {"blockedRegimes": ["liquidity_stress"]}
 
     blocked = _decision_payload(
         evaluate_regime_gate(
@@ -194,7 +174,7 @@ def test_evaluate_regime_gate_applies_allow_and_block_lists() -> None:
     assert blocked["state"] == "inactive"
     assert blocked["reasonCode"] == "blocked_regime"
 
-    not_allowed = _decision_payload(
+    active = _decision_payload(
         evaluate_regime_gate(
             gate,
             {"active_regimes": ["mean_reverting"], "halt_flag": False},
@@ -202,19 +182,28 @@ def test_evaluate_regime_gate_applies_allow_and_block_lists() -> None:
             model_version=3,
         )
     )
-    assert not_allowed["state"] == "inactive"
-    assert not_allowed["reasonCode"] == "not_allowed_regime"
+    assert active["state"] == "active"
+    assert active["reasonCode"] == "allowed_regime"
 
-    active = _decision_payload(
+    unclassified = _decision_payload(
         evaluate_regime_gate(
-            gate,
-            {"active_regimes": ["trending_up"], "halt_flag": False},
+            {"blockedRegimes": ["unclassified"]},
+            {"active_regimes": ["unclassified"], "halt_flag": False},
             model_name="default-regime",
             model_version=3,
         )
     )
-    assert active["state"] == "active"
-    assert active["reasonCode"] == "allowed_regime"
+    assert unclassified["state"] == "inactive"
+    assert unclassified["reasonCode"] == "blocked_regime"
+
+
+def test_evaluate_regime_gate_empty_block_list_stays_active_without_snapshot() -> None:
+    decision = _decision_payload(
+        evaluate_regime_gate({"blockedRegimes": []}, None, model_name="default-regime", model_version=3)
+    )
+
+    assert decision["state"] == "active"
+    assert decision["reasonCode"] == "allowed_regime"
 
 
 def test_build_regime_outputs_emits_normalized_history_latest_and_enter_exit_transitions() -> None:
