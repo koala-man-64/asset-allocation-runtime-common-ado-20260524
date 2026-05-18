@@ -10,8 +10,11 @@ from asset_allocation_runtime_common.backtesting.runtime_engine import (
     RebalanceTarget,
     ResolvedBacktestDefinition,
     _build_snapshot_symbol_index,
+    _execution_settings_from_run,
     _score_snapshot,
     _target_quantities_for_pending_targets,
+    resolve_backtest_definition_for_run,
+    resolve_backtest_definition_from_config,
     validate_backtest_submission,
 )
 from asset_allocation_runtime_common.ranking_engine.contracts import RankingSchemaConfig
@@ -165,5 +168,181 @@ def test_validate_backtest_submission_rejects_mixed_equity_option_policy() -> No
             definition=_definition_with_position_policy({"allowedAssetClasses": ["equity", "option"]}),
             start_ts=datetime(2026, 3, 3, 14, 30, tzinfo=timezone.utc),
             end_ts=datetime(2026, 3, 3, 14, 35, tzinfo=timezone.utc),
+            bar_size="5m",
+        )
+
+
+def test_execution_settings_from_run_accepts_legacy_assumptions_payload() -> None:
+    settings = _execution_settings_from_run(
+        {
+            "config": {
+                "assumptions": {
+                    "initialCapital": 250_000,
+                    "costModel": "default",
+                    "commissionBps": 2.0,
+                    "slippageBps": 3.0,
+                }
+            }
+        }
+    )
+
+    assert settings is not None
+    assert settings.initialCapital == pytest.approx(250_000)
+    assert settings.executionModel == "simple_bps"
+    assert settings.commissionBps == pytest.approx(2.0)
+
+
+def test_resolve_backtest_definition_from_config_prefers_component_refs(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ASSET_ALLOCATION_API_BASE_URL", "http://localhost:8000")
+    monkeypatch.setenv("ASSET_ALLOCATION_API_SCOPE", "api://test/.default")
+    captured: dict[str, object] = {}
+    universe_config = {
+        "source": "postgres_gold",
+        "root": {
+            "kind": "group",
+            "operator": "and",
+            "clauses": [{"kind": "condition", "field": "market.close", "operator": "gt", "value": 1}],
+        },
+    }
+
+    def fake_get_ranking_revision(self, name, version=None):  # type: ignore[no-untyped-def]
+        captured["ranking"] = (name, version)
+        return {
+            "name": name,
+            "version": version or 7,
+            "config": {
+                "universeConfigName": "fallback-universe",
+                "groups": [
+                    {
+                        "name": "quality",
+                        "weight": 1,
+                        "factors": [
+                            {
+                                "name": "f1",
+                                "table": "market_data",
+                                "column": "return_20d",
+                                "weight": 1,
+                                "direction": "desc",
+                                "missingValuePolicy": "exclude",
+                                "transforms": [],
+                            }
+                        ],
+                        "transforms": [],
+                    }
+                ],
+                "overallTransforms": [],
+            },
+        }
+
+    monkeypatch.setattr(
+        "asset_allocation_runtime_common.backtesting.runtime_engine.RankingRepository.get_ranking_schema_revision",
+        fake_get_ranking_revision,
+    )
+
+    def fake_get_universe_revision(self, name, version=None):  # type: ignore[no-untyped-def]
+        captured.setdefault("universes", []).append((name, version))
+        return {"name": name, "version": version or 5, "config": universe_config}
+
+    monkeypatch.setattr(
+        "asset_allocation_runtime_common.backtesting.runtime_engine.UniverseRepository.get_universe_config_revision",
+        fake_get_universe_revision,
+    )
+    monkeypatch.setattr(
+        "asset_allocation_runtime_common.backtesting.runtime_engine._resolve_regime_revision",
+        lambda *args, **kwargs: (None, None, None),
+    )
+
+    definition = resolve_backtest_definition_from_config(
+        "postgresql://test:test@localhost:5432/asset_allocation",
+        strategy_config_raw={
+            "universeConfigName": "legacy-universe",
+            "universeConfigVersion": 2,
+            "rankingSchemaName": "legacy-ranking",
+            "rankingSchemaVersion": 4,
+            "rebalance": "weekly",
+            "longOnly": True,
+            "topN": 2,
+            "lookbackWindow": 20,
+            "holdingPeriod": 5,
+            "costModel": "default",
+            "intrabarConflictPolicy": "stop_first",
+            "componentRefs": {
+                "ranking": {"name": "ref-ranking", "version": 9},
+                "universe": {"name": "ref-universe", "version": 11},
+            },
+            "exits": [],
+        },
+    )
+
+    assert captured["ranking"] == ("ref-ranking", 9)
+    assert captured["universes"] == [("ref-universe", 11), ("ref-universe", 11)]
+    assert definition.ranking_schema_name == "ref-ranking"
+    assert definition.ranking_universe_name == "ref-universe"
+
+
+def test_resolve_backtest_definition_for_run_replays_inline_effective_config(monkeypatch: pytest.MonkeyPatch) -> None:
+    expected = _definition_with_position_policy({"allowedAssetClasses": ["equity"]})
+    captured: dict[str, object] = {}
+
+    def fake_resolve_from_config(*args, **kwargs):  # type: ignore[no-untyped-def]
+        captured.update(kwargs)
+        return expected
+
+    monkeypatch.setattr(
+        "asset_allocation_runtime_common.backtesting.runtime_engine.resolve_backtest_definition_from_config",
+        fake_resolve_from_config,
+    )
+
+    resolved = resolve_backtest_definition_for_run(
+        "postgresql://test:test@localhost:5432/asset_allocation",
+        run={
+            "run_id": "run-inline-1",
+            "strategy_name": None,
+            "effective_config": {
+                "inputMode": "inline",
+                "strategy": _definition_with_position_policy({"allowedAssetClasses": ["equity"]}).strategy_config_raw,
+                "pins": {
+                    "rankingSchemaName": "quality",
+                    "rankingSchemaVersion": 7,
+                    "universeName": "large-cap-quality",
+                    "universeVersion": 5,
+                    "regimeModelName": "default-regime",
+                    "regimeModelVersion": 1,
+                },
+            },
+        },
+    )
+
+    assert resolved is expected
+    assert captured["ranking_schema_name"] == "quality"
+    assert captured["universe_name"] == "large-cap-quality"
+    assert captured["regime_model_name"] == "default-regime"
+
+
+def test_validate_backtest_submission_rejects_when_warmup_window_is_too_short(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    market_spec = SimpleNamespace(as_of_kind="intraday", as_of_column="as_of", columns={"bar_size": object()})
+    schedule = [datetime(2026, 3, day, 14, 30, tzinfo=timezone.utc) for day in range(1, 21)]
+
+    monkeypatch.setattr(
+        "asset_allocation_runtime_common.backtesting.runtime_engine.universe_service._load_gold_table_specs",
+        lambda dsn: {"market_data": market_spec},
+    )
+    monkeypatch.setattr(
+        "asset_allocation_runtime_common.backtesting.runtime_engine._load_run_schedule",
+        lambda *args, **kwargs: schedule,
+    )
+    monkeypatch.setattr(
+        "asset_allocation_runtime_common.backtesting.runtime_engine._load_exact_coverage",
+        lambda *args, **kwargs: set(schedule),
+    )
+
+    with pytest.raises(ValueError, match="lookbackWindow warmup requirements"):
+        validate_backtest_submission(
+            "postgresql://test:test@localhost:5432/asset_allocation",
+            definition=_definition_with_position_policy({}),
+            start_ts=schedule[0],
+            end_ts=schedule[-1],
             bar_size="5m",
         )

@@ -38,6 +38,24 @@ def normalize_strategy_config_document(config: Any) -> dict[str, Any]:
             cleaned_exits.append(cleaned_rule)
         normalized["exits"] = cleaned_exits
 
+    component_refs = normalized.get("componentRefs")
+    if isinstance(component_refs, dict):
+        for ref_key, legacy_name_key, legacy_version_key in (
+            ("universe", "universeConfigName", "universeConfigVersion"),
+            ("ranking", "rankingSchemaName", "rankingSchemaVersion"),
+        ):
+            ref_payload = component_refs.get(ref_key)
+            if not isinstance(ref_payload, dict):
+                continue
+            ref_name = str(ref_payload.get("name") or "").strip()
+            if not ref_name:
+                continue
+            normalized[legacy_name_key] = ref_name
+            if ref_payload.get("version") is None:
+                normalized.pop(legacy_version_key, None)
+            else:
+                normalized[legacy_version_key] = ref_payload.get("version")
+
     return normalized
 
 

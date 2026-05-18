@@ -76,6 +76,29 @@ def test_strategy_config_accepts_component_refs_and_normalization_preserves_them
     assert normalized["componentRefs"]["exitPolicy"] == {"name": "rank_decay_exit", "version": 1}
 
 
+def test_normalize_strategy_config_document_aligns_legacy_pins_with_component_refs() -> None:
+    payload = {
+        "universeConfigName": "legacy-universe",
+        "universeConfigVersion": 2,
+        "rankingSchemaName": "legacy-ranking",
+        "rankingSchemaVersion": 4,
+        "componentRefs": {
+            "universe": {"name": "ref-universe", "version": 11},
+            "ranking": {"name": "ref-ranking", "version": 9},
+        },
+        "rebalance": "weekly",
+        "longOnly": True,
+        "topN": 25,
+    }
+
+    normalized = normalize_strategy_config_document(payload)
+
+    assert normalized["universeConfigName"] == "ref-universe"
+    assert normalized["universeConfigVersion"] == 11
+    assert normalized["rankingSchemaName"] == "ref-ranking"
+    assert normalized["rankingSchemaVersion"] == 9
+
+
 def test_get_strategy_reads_http_detail_and_normalizes_config() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.method == "GET"

@@ -14,6 +14,7 @@ from typing import Any, Iterable
 
 import numpy as np
 import pandas as pd
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from asset_allocation_runtime_common import BACKTEST_RESULTS_SCHEMA_VERSION, persist_backtest_results
 
 from asset_allocation_runtime_common.backtest_repository import BacktestRepository
@@ -21,6 +22,39 @@ from asset_allocation_runtime_common.shared_core.postgres import connect
 from asset_allocation_runtime_common.domain.regime import evaluate_regime_gate
 from asset_allocation_runtime_common.ranking_engine import service as ranking_service
 from asset_allocation_runtime_common.ranking_engine.contracts import RankingSchemaConfig
+try:
+    from asset_allocation_contracts.backtest import BacktestExecutionSettings
+except ImportError:
+    class BacktestExecutionSettings(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+
+        initialCapital: float | None = Field(default=None, gt=0)
+        benchmarkSymbol: str | None = Field(default=None, min_length=1, max_length=32)
+        executionModel: str = "simple_bps"
+        commissionBps: float | None = Field(default=None, ge=0)
+        slippageBps: float | None = Field(default=None, ge=0)
+        notes: str = Field(default="", max_length=2000)
+
+        @model_validator(mode="before")
+        @classmethod
+        def normalize_legacy_cost_model(cls, value: object) -> object:
+            if not isinstance(value, dict):
+                return value
+            payload = dict(value)
+            if "executionModel" not in payload and "costModel" in payload:
+                legacy_cost_model = str(payload.get("costModel") or "").strip().lower()
+                if legacy_cost_model:
+                    payload["executionModel"] = "simple_bps" if legacy_cost_model == "default" else legacy_cost_model
+            payload.pop("costModel", None)
+            return payload
+
+        @model_validator(mode="after")
+        def validate_supported_execution_model(self) -> "BacktestExecutionSettings":
+            if self.executionModel != "simple_bps":
+                raise ValueError(
+                    "Backtests currently only support executionSettings.executionModel='simple_bps'."
+                )
+            return self
 from asset_allocation_contracts.regime import DEFAULT_REGIME_MODEL_NAME
 from asset_allocation_runtime_common.regime_repository import RegimeRepository
 from asset_allocation_runtime_common.ranking_repository import RankingRepository
@@ -28,7 +62,7 @@ from asset_allocation_runtime_common.strategy_engine import StrategyConfig, Univ
 from asset_allocation_runtime_common.strategy_engine.exit_rules import ExitRuleEvaluator
 from asset_allocation_runtime_common.strategy_engine.position_state import PositionState, PriceBar
 from asset_allocation_runtime_common.strategy_engine import universe as universe_service
-from asset_allocation_runtime_common.strategy_repository import StrategyRepository
+from asset_allocation_runtime_common.strategy_repository import StrategyRepository, normalize_strategy_config_document
 from asset_allocation_runtime_common.universe_repository import UniverseRepository
 
 logger = logging.getLogger(__name__)
@@ -76,6 +110,20 @@ def _session_bounds(ts: datetime) -> tuple[datetime, datetime]:
     start = datetime.combine(ts.date(), time.min, tzinfo=timezone.utc)
     end = datetime.combine(ts.date(), time.max, tzinfo=timezone.utc)
     return start, end
+
+
+def _normalized_text(value: Any) -> str | None:
+    text = str(value or "").strip()
+    return text or None
+
+
+def _normalized_int(value: Any) -> int | None:
+    if value is None:
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
 
 
 def _normalize_timestamp_value(value: Any, *, kind: str) -> datetime:
@@ -143,6 +191,26 @@ def _load_exact_coverage(
             bar_size=bar_size,
         )
     )
+
+
+def _execution_settings_from_run(run: dict[str, Any]) -> BacktestExecutionSettings | None:
+    candidate_payloads: list[dict[str, Any]] = []
+    for source in (run, run.get("config"), run.get("effective_config")):
+        if not isinstance(source, dict):
+            continue
+        raw_settings = source.get("executionSettings") or source.get("assumptions")
+        if isinstance(raw_settings, dict):
+            candidate_payloads.append(raw_settings)
+        nested_execution = source.get("execution")
+        if isinstance(nested_execution, dict):
+            nested_settings = nested_execution.get("executionSettings") or nested_execution.get("assumptions")
+            if isinstance(nested_settings, dict):
+                candidate_payloads.append(nested_settings)
+    for payload in candidate_payloads:
+        validated = BacktestExecutionSettings.model_validate(payload)
+        if validated.model_dump(exclude_none=True):
+            return validated
+    return None
 
 
 def _value_series(
@@ -312,67 +380,83 @@ def _resolve_strategy_universe(
 ) -> UniverseDefinition:
     if strategy_config.universe is not None:
         return strategy_config.universe
+    universe_ref = strategy_config.componentRefs.universe if strategy_config.componentRefs else None
+    if universe_ref is not None:
+        record = UniverseRepository(dsn).get_universe_config_revision(universe_ref.name, universe_ref.version)
+        if record:
+            return UniverseDefinition.model_validate(record.get("config") or {})
     if strategy_config.universeConfigName:
-        record = UniverseRepository(dsn).get_universe_config(strategy_config.universeConfigName)
+        record = UniverseRepository(dsn).get_universe_config_revision(
+            strategy_config.universeConfigName,
+            strategy_config.universeConfigVersion,
+        )
         if record:
             return UniverseDefinition.model_validate(record.get("config") or {})
     return fallback_universe
 
 
-def resolve_backtest_definition(
+def resolve_backtest_definition_from_config(
     dsn: str,
     *,
-    strategy_name: str,
+    strategy_config_raw: dict[str, Any],
+    strategy_name: str | None = None,
     strategy_version: int | None = None,
+    ranking_schema_name: str | None = None,
+    ranking_schema_version: int | None = None,
+    universe_name: str | None = None,
+    universe_version: int | None = None,
     regime_model_name: str | None = None,
     regime_model_version: int | None = None,
 ) -> ResolvedBacktestDefinition:
-    strategy_repo = StrategyRepository(dsn)
     ranking_repo = RankingRepository(dsn)
     universe_repo = UniverseRepository(dsn)
 
-    strategy_revision = strategy_repo.get_strategy_revision(strategy_name, strategy_version)
-    if strategy_revision:
-        strategy_config_raw = dict(strategy_revision.get("config") or {})
-    else:
-        strategy_record = strategy_repo.get_strategy(strategy_name)
-        if not strategy_record:
-            raise ValueError(f"Strategy '{strategy_name}' not found.")
-        strategy_config_raw = dict(strategy_record.get("config") or {})
-
-    strategy_config = StrategyConfig.model_validate(strategy_config_raw)
-    ranking_schema_name = str(
-        (strategy_revision or {}).get("ranking_schema_name") or strategy_config.rankingSchemaName or ""
+    normalized_strategy_config = normalize_strategy_config_document(strategy_config_raw)
+    strategy_config = StrategyConfig.model_validate(normalized_strategy_config)
+    component_refs = strategy_config.componentRefs
+    ranking_ref = component_refs.ranking if component_refs else None
+    universe_ref = component_refs.universe if component_refs else None
+    resolved_ranking_schema_name = str(
+        ranking_schema_name
+        or (ranking_ref.name if ranking_ref else None)
+        or strategy_config.rankingSchemaName
+        or ""
     ).strip()
-    if not ranking_schema_name:
-        raise ValueError(f"Strategy '{strategy_name}' does not reference a ranking schema.")
-
-    ranking_schema_version = (
-        int(strategy_revision["ranking_schema_version"])
-        if strategy_revision and strategy_revision.get("ranking_schema_version") is not None
-        else None
+    resolved_ranking_schema_version = (
+        ranking_schema_version
+        or (ranking_ref.version if ranking_ref else None)
+        or strategy_config.rankingSchemaVersion
     )
-    ranking_record = ranking_repo.get_ranking_schema_revision(ranking_schema_name, ranking_schema_version)
+    strategy_subject = f"Strategy '{strategy_name}'" if strategy_name else "Strategy config"
+    if not resolved_ranking_schema_name:
+        raise ValueError(f"{strategy_subject} does not reference a ranking schema.")
+
+    ranking_record = ranking_repo.get_ranking_schema_revision(
+        resolved_ranking_schema_name,
+        resolved_ranking_schema_version,
+    )
     if not ranking_record:
-        raise ValueError(f"Ranking schema '{ranking_schema_name}' not found.")
+        raise ValueError(f"Ranking schema '{resolved_ranking_schema_name}' not found.")
     ranking_schema = RankingSchemaConfig.model_validate(ranking_record.get("config") or {})
 
-    ranking_universe_name = str(
-        (strategy_revision or {}).get("universe_name")
+    resolved_universe_name = str(
+        universe_name
+        or (universe_ref.name if universe_ref else None)
         or ranking_record.get("config", {}).get("universeConfigName")
         or ranking_schema.universeConfigName
         or ""
     ).strip() or None
-    if not ranking_universe_name:
-        raise ValueError(f"Ranking schema '{ranking_schema_name}' does not reference a universe config.")
-    ranking_universe_version = (
-        int(strategy_revision["universe_version"])
-        if strategy_revision and strategy_revision.get("universe_version") is not None
-        else None
+    resolved_universe_version = universe_version or (universe_ref.version if universe_ref else None)
+    if not resolved_universe_name:
+        raise ValueError(f"Ranking schema '{resolved_ranking_schema_name}' does not reference a universe config.")
+
+    universe_record = universe_repo.get_universe_config_revision(
+        resolved_universe_name,
+        resolved_universe_version,
     )
-    universe_record = universe_repo.get_universe_config_revision(ranking_universe_name, ranking_universe_version)
     if not universe_record:
-        raise ValueError(f"Universe config '{ranking_universe_name}' not found.")
+        raise ValueError(f"Universe config '{resolved_universe_name}' not found.")
+
     ranking_universe = UniverseDefinition.model_validate(universe_record.get("config") or {})
     strategy_universe = _resolve_strategy_universe(
         dsn,
@@ -386,20 +470,95 @@ def resolve_backtest_definition(
         regime_model_version=regime_model_version,
     )
     return ResolvedBacktestDefinition(
-        strategy_name=strategy_name,
-        strategy_version=(int(strategy_revision["version"]) if strategy_revision else None),
+        strategy_name=strategy_name or "",
+        strategy_version=strategy_version,
         strategy_config=strategy_config,
-        strategy_config_raw=strategy_config_raw,
+        strategy_config_raw=normalized_strategy_config,
         strategy_universe=strategy_universe,
-        ranking_schema_name=ranking_schema_name,
+        ranking_schema_name=resolved_ranking_schema_name,
         ranking_schema_version=int(ranking_record["version"]),
         ranking_schema=ranking_schema,
-        ranking_universe_name=ranking_universe_name,
+        ranking_universe_name=resolved_universe_name,
         ranking_universe_version=int(universe_record["version"]),
         ranking_universe=ranking_universe,
         regime_model_name=resolved_regime_name,
         regime_model_version=resolved_regime_version,
         regime_model_config=resolved_regime_config,
+    )
+
+
+def resolve_backtest_definition(
+    dsn: str,
+    *,
+    strategy_name: str,
+    strategy_version: int | None = None,
+    regime_model_name: str | None = None,
+    regime_model_version: int | None = None,
+) -> ResolvedBacktestDefinition:
+    strategy_repo = StrategyRepository(dsn)
+
+    strategy_revision = strategy_repo.get_strategy_revision(strategy_name, strategy_version)
+    if strategy_revision:
+        strategy_config_raw = dict(strategy_revision.get("config") or {})
+    else:
+        strategy_record = strategy_repo.get_strategy(strategy_name)
+        if not strategy_record:
+            raise ValueError(f"Strategy '{strategy_name}' not found.")
+        strategy_config_raw = dict(strategy_record.get("config") or {})
+
+    return resolve_backtest_definition_from_config(
+        dsn,
+        strategy_config_raw=strategy_config_raw,
+        strategy_name=strategy_name,
+        strategy_version=int(strategy_revision["version"]) if strategy_revision else None,
+        ranking_schema_name=(strategy_revision or {}).get("ranking_schema_name"),
+        ranking_schema_version=(
+            int(strategy_revision["ranking_schema_version"])
+            if strategy_revision and strategy_revision.get("ranking_schema_version") is not None
+            else None
+        ),
+        universe_name=(strategy_revision or {}).get("universe_name"),
+        universe_version=(
+            int(strategy_revision["universe_version"])
+            if strategy_revision and strategy_revision.get("universe_version") is not None
+            else None
+        ),
+        regime_model_name=regime_model_name,
+        regime_model_version=regime_model_version,
+    )
+
+
+def resolve_backtest_definition_for_run(
+    dsn: str,
+    *,
+    run: dict[str, Any],
+) -> ResolvedBacktestDefinition:
+    effective_config = run.get("effective_config") if isinstance(run.get("effective_config"), dict) else {}
+    input_mode = str(effective_config.get("inputMode") or "").strip().lower()
+    if input_mode == "inline":
+        strategy_payload = effective_config.get("strategy")
+        if not isinstance(strategy_payload, dict) or not strategy_payload:
+            raise ValueError(f"Run '{run.get('run_id')}' is missing inline strategy configuration.")
+        pins = effective_config.get("pins") if isinstance(effective_config.get("pins"), dict) else {}
+        return resolve_backtest_definition_from_config(
+            dsn,
+            strategy_config_raw=strategy_payload,
+            ranking_schema_name=_normalized_text(pins.get("rankingSchemaName")),
+            ranking_schema_version=_normalized_int(pins.get("rankingSchemaVersion")),
+            universe_name=_normalized_text(pins.get("universeName")),
+            universe_version=_normalized_int(pins.get("universeVersion")),
+            regime_model_name=_normalized_text(pins.get("regimeModelName")),
+            regime_model_version=_normalized_int(pins.get("regimeModelVersion")),
+        )
+    strategy_name = _normalized_text(run.get("strategy_name"))
+    if not strategy_name:
+        raise ValueError(f"Run '{run.get('run_id')}' does not have a saved strategy reference.")
+    return resolve_backtest_definition(
+        dsn,
+        strategy_name=strategy_name,
+        strategy_version=_normalized_int(run.get("strategy_version")),
+        regime_model_name=_normalized_text(run.get("regime_model_name")),
+        regime_model_version=_normalized_int(run.get("regime_model_version")),
     )
 
 
@@ -472,6 +631,11 @@ def validate_backtest_submission(
             model_name=definition.regime_model_name,
             model_version=definition.regime_model_version,
             schedule=schedule,
+        )
+    required_warmup_bars = max(int(definition.strategy_config.lookbackWindow or 0), 1)
+    if len(schedule) < required_warmup_bars + 1:
+        raise ValueError(
+            "Backtest window does not satisfy strategy lookbackWindow warmup requirements."
         )
     return schedule
 
@@ -943,6 +1107,12 @@ def _costs_from_raw_config(raw: dict[str, Any]) -> tuple[float, float]:
     commission_bps = float(costs.get("commissionBps") or costs.get("commission_bps") or 0.0)
     slippage_bps = float(costs.get("slippageBps") or costs.get("slippage_bps") or 0.0)
     return commission_bps, slippage_bps
+
+
+def _costs_from_execution_settings(settings: BacktestExecutionSettings | None) -> tuple[float | None, float | None]:
+    if settings is None:
+        return None, None
+    return settings.commissionBps, settings.slippageBps
 
 
 def _resolve_regime_revision(
@@ -1504,13 +1674,7 @@ def execute_backtest_run(
         periods_per_year=f"{periods_per_year:.2f}",
         rolling_window_periods=rolling_window_periods,
     )
-    definition = resolve_backtest_definition(
-        dsn,
-        strategy_name=str(run["strategy_name"] or ""),
-        strategy_version=run.get("strategy_version"),
-        regime_model_name=run.get("regime_model_name"),
-        regime_model_version=run.get("regime_model_version"),
-    )
+    definition = resolve_backtest_definition_for_run(dsn, run=run)
     schedule = validate_backtest_submission(
         dsn,
         definition=definition,
@@ -1540,8 +1704,17 @@ def execute_backtest_run(
     )
 
     evaluator = ExitRuleEvaluator()
-    commission_bps, slippage_bps = _costs_from_raw_config(definition.strategy_config_raw)
-    cash = float(definition.strategy_config_raw.get("initialCash") or 100000.0)
+    execution_settings = _execution_settings_from_run(run)
+    raw_commission_bps, raw_slippage_bps = _costs_from_raw_config(definition.strategy_config_raw)
+    configured_commission_bps, configured_slippage_bps = _costs_from_execution_settings(execution_settings)
+    commission_bps = configured_commission_bps if configured_commission_bps is not None else raw_commission_bps
+    slippage_bps = configured_slippage_bps if configured_slippage_bps is not None else raw_slippage_bps
+    cash = float(
+        execution_settings.initialCapital
+        if execution_settings is not None and execution_settings.initialCapital is not None
+        else definition.strategy_config_raw.get("initialCash")
+        or 100000.0
+    )
     gross_cash = float(cash)
     positions: dict[str, PositionState] = {}
     pending_targets: dict[str, RebalanceTarget] = {}
