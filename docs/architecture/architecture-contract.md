@@ -602,6 +602,8 @@ Release-contract changes affect downstream upgrade flow, rollback flow, and arti
 
 The repo currently runs a separate dependency audit workflow using `pip-audit` on pull requests, pushes to `main`, manual dispatch, and a weekly schedule. CI and the security workflow both verify that the declared `asset-allocation-contracts` dependency requirement resolves before install or audit. Raising the minimum version floor remains an intentional source change, but installers may select newer matching published versions without changing this repo.
 
+The security workflow may carry narrow, documented `pip-audit` exceptions only when the advisory is unfixed upstream and the ignored identifier is listed explicitly in `azure-pipelines/security.yml`. The current temporary exception is `PYSEC-2025-183` for transitive `PyJWT` via `azure-identity -> msal`; remove it when a fixed `PyJWT` release is available and the strict audit passes without the ignore.
+
 **Why**
 
 This is the only dedicated security workflow defined in this repo today.

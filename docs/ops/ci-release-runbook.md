@@ -8,6 +8,7 @@
 - CI verifies that `python/pyproject.toml` pins `asset-allocation-contracts` exactly, that the pinned version resolves from the configured package index, and that the built wheel and sdist metadata declare the same exact pin.
 
 - `security.yml` also verifies that the declared exact contracts pin in `python/pyproject.toml` resolves before running `pip-audit`.
+- The security audit currently carries one explicit temporary exception: `PYSEC-2025-183` / `CVE-2025-45768` for transitive `PyJWT` via `azure-identity -> msal`. As of 2026-05-20, `PyJWT 2.12.1` is the latest published release and the advisory has no fixed version. Remove the exception as soon as a fixed `PyJWT` release is available and the strict audit passes without `--ignore-vuln`.
 
 ## Release
 
