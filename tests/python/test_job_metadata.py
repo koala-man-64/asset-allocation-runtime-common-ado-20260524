@@ -130,6 +130,12 @@ def test_catalog_includes_required_strategy_compute_and_reconcile_jobs() -> None
         expected_job_metadata("results-reconcile-job").jobCategory
         == "operational-support"
     )  # type: ignore[union-attr]
+    recovery_metadata = expected_job_metadata("failed-job-recovery-job")
+    assert recovery_metadata is not None
+    assert recovery_metadata.jobCategory == "operational-support"
+    assert recovery_metadata.jobKey == "failed-job-recovery"
+    assert recovery_metadata.jobRole == "recover"
+    assert recovery_metadata.triggerOwner == "reconciler"
     assert (
         expected_job_metadata("intraday-on-demand-refresh-job").jobKey
         == "intraday-on-demand-refresh"
