@@ -7,6 +7,7 @@ import pandas as pd
 import pytest
 
 from asset_allocation_runtime_common.ranking_engine import service as service_module
+from asset_allocation_runtime_common.ranking_engine.compat import normalize_ranking_schema_config_payload
 from asset_allocation_runtime_common.ranking_engine.contracts import RankingSchemaConfig
 from asset_allocation_runtime_common.ranking_engine.service import _compute_rankings_dataframe, _load_materialization_context
 from asset_allocation_runtime_common.strategy_engine.contracts import StrategyConfig
@@ -149,10 +150,14 @@ def test_materialization_context_rejects_component_ref_drift() -> None:
         )
 
 
-def test_ranking_regime_gate_is_ignored_by_pure_signal_materialization(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_legacy_ranking_regime_gate_is_stripped_for_pure_signal_materialization(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     universe = SimpleNamespace(**_universe())
     ranking_schema = RankingSchemaConfig.model_validate(
-        _ranking_schema_payload(regimeGate={"blockedRegimes": ["high_volatility"]})
+        normalize_ranking_schema_config_payload(
+            _ranking_schema_payload(regimeGate={"blockedRegimes": ["high_volatility"]})
+        )
     )
 
     monkeypatch.setattr(

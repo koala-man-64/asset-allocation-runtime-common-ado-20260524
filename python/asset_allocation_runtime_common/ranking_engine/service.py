@@ -20,6 +20,7 @@ from asset_allocation_runtime_common.ranking_engine.contracts import (
     RankingSchemaConfig,
     RankingTransform,
 )
+from asset_allocation_runtime_common.ranking_engine.compat import normalize_ranking_schema_config_payload
 from asset_allocation_runtime_common.ranking_engine.naming import build_scoped_identifier, slugify_strategy_output_table
 from asset_allocation_runtime_common.ranking_repository import RankingRepository
 from asset_allocation_runtime_common.strategy_engine import StrategyConfig, UniverseCondition, UniverseDefinition, UniverseGroup
@@ -283,7 +284,9 @@ def _load_materialization_context(
         )
         raise ValueError(f"Ranking schema '{strategy_config.rankingSchemaName}'{version_suffix} not found.")
 
-    ranking_schema = RankingSchemaConfig.model_validate(ranking_schema_record["config"])
+    ranking_schema = RankingSchemaConfig.model_validate(
+        normalize_ranking_schema_config_payload(ranking_schema_record["config"])
+    )
     strategy_universe = _resolve_strategy_universe(dsn, strategy_config)
     ranking_universe = _resolve_ranking_universe(dsn, ranking_schema)
     table_specs = universe_service._load_gold_table_specs(dsn)
