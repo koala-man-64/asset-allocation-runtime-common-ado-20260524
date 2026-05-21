@@ -4,12 +4,12 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "asset-allocation-runtime-common"
-version = "3.21.0"
+version = "3.22.0"
 description = "Shared transport-neutral runtime helpers for the Asset Allocation split repos."
 readme = "README.md"
 requires-python = ">=3.14,<3.15"
 dependencies = [
-    "asset-allocation-contracts==3.43.0",
+    "asset-allocation-contracts==3.44.0",
     "azure-storage-blob==12.28.0",
     "azure-identity==1.25.2",
     "deltalake==1.4.2",

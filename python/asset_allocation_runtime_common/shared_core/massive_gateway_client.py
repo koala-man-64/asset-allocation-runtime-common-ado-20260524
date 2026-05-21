@@ -14,6 +14,11 @@ from typing import Any, Callable, Optional
 
 import httpx
 
+from asset_allocation_contracts.intraday import (
+    CryptoIntradayBarInterval,
+    CryptoIntradayBarsResponse,
+)
+
 from asset_allocation_runtime_common.api_gateway_auth import build_access_token_provider
 from asset_allocation_runtime_common.shared_core.redaction import (
     redact_exception_cause,
@@ -37,6 +42,7 @@ _DEFAULT_REQUEST_RETRY_MAX_DELAY_SECONDS = 8.0
 _API_WARMUP_PROBE_PATH = "/healthz"
 _RETRYABLE_WARMUP_STATUS_CODES = {408, 425, 429, 500, 502, 503, 504}
 _RETRYABLE_REQUEST_STATUS_CODES = {408, 425, 500, 502, 503, 504}
+_CRYPTO_INTRADAY_BAR_INTERVALS = {"1m", "5m", "15m"}
 try:
     _GATEWAY_TRACE_ERROR_LIMIT = max(1, int(str(os.environ.get("MASSIVE_GATEWAY_TRACE_ERROR_LIMIT") or "200").strip()))
 except Exception:
@@ -678,6 +684,51 @@ class MassiveGatewayClient:
             params["to"] = to_date
         resp = self._request("/api/providers/massive/market-history", params=params)
         return resp.json()
+
+    def get_crypto_intraday_bars(
+        self,
+        *,
+        symbol: str,
+        interval: CryptoIntradayBarInterval,
+        from_timestamp: str,
+        to_timestamp: str,
+        adjusted: bool = True,
+        limit: int = 50000,
+        pagination: bool = True,
+    ) -> CryptoIntradayBarsResponse:
+        normalized_symbol = _strip_or_none(symbol)
+        if normalized_symbol is None:
+            raise ValueError("symbol is required.")
+        normalized_interval = _strip_or_none(interval)
+        if normalized_interval not in _CRYPTO_INTRADAY_BAR_INTERVALS:
+            raise ValueError("interval must be one of: 1m, 5m, 15m.")
+        from_value = _strip_or_none(from_timestamp)
+        if from_value is None:
+            raise ValueError("from_timestamp is required.")
+        to_value = _strip_or_none(to_timestamp)
+        if to_value is None:
+            raise ValueError("to_timestamp is required.")
+        normalized_limit = int(limit)
+        if normalized_limit < 1 or normalized_limit > 50000:
+            raise ValueError("limit must be between 1 and 50000.")
+
+        params: dict[str, Any] = {
+            "symbol": normalized_symbol,
+            "interval": normalized_interval,
+            "from": from_value,
+            "to": to_value,
+            "adjusted": "true" if adjusted else "false",
+            "limit": normalized_limit,
+            "pagination": "true" if pagination else "false",
+        }
+        resp = self._request("/api/providers/massive/time-series/crypto-bars", params=params)
+        try:
+            return CryptoIntradayBarsResponse.model_validate(resp.json())
+        except Exception as exc:
+            raise MassiveGatewayError(
+                "Unexpected Massive crypto intraday bars payload.",
+                payload={"path": "/api/providers/massive/time-series/crypto-bars"},
+            ) from redact_exception_cause(exc)
 
     def get_unified_snapshot(
         self,

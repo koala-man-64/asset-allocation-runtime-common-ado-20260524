@@ -8,6 +8,7 @@ from asset_allocation_runtime_common.shared_core.massive_gateway_client import (
     MassiveGatewayAuthError,
     MassiveGatewayClient,
     MassiveGatewayClientConfig,
+    MassiveGatewayError,
     MassiveGatewayUnavailableError,
 )
 
@@ -85,3 +86,115 @@ def test_massive_unavailable_detail_and_payload_are_redacted() -> None:
     assert "provider-secret" not in str(exc_info.value)
     assert "provider-secret" not in str(exc_info.value.detail)
     assert "provider-secret" not in str(exc_info.value.payload)
+
+
+def test_get_crypto_intraday_bars_calls_gateway_and_validates_response() -> None:
+    captured: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["path"] = request.url.path
+        captured["params"] = dict(request.url.params)
+        captured["authorization"] = request.headers.get("authorization")
+        return httpx.Response(
+            200,
+            json={
+                "symbol": "BTC",
+                "providerSymbol": "X:BTCUSD",
+                "quoteCurrency": "USD",
+                "interval": "5m",
+                "from": "2026-05-20T00:00:00Z",
+                "to": "2026-05-20T00:15:00Z",
+                "rowCount": 1,
+                "rows": [
+                    {
+                        "timestamp": "2026-05-20T00:00:00Z",
+                        "open": 101000.0,
+                        "high": 101250.0,
+                        "low": 100900.0,
+                        "close": 101200.0,
+                        "volume": 12.5,
+                        "vwap": 101125.25,
+                        "transactions": 42,
+                        "providerTimestampMs": 1779235200000,
+                    }
+                ],
+            },
+        )
+
+    client = _build_client(transport=httpx.MockTransport(handler))
+    try:
+        response = client.get_crypto_intraday_bars(
+            symbol="btc",
+            interval="5m",
+            from_timestamp="2026-05-20T00:00:00Z",
+            to_timestamp="2026-05-20T00:15:00Z",
+            adjusted=False,
+            limit=100,
+            pagination=False,
+        )
+    finally:
+        client.close()
+
+    assert captured["path"] == "/api/providers/massive/time-series/crypto-bars"
+    assert captured["authorization"] == "Bearer oidc-token"
+    assert captured["params"] == {
+        "symbol": "btc",
+        "interval": "5m",
+        "from": "2026-05-20T00:00:00Z",
+        "to": "2026-05-20T00:15:00Z",
+        "adjusted": "false",
+        "limit": "100",
+        "pagination": "false",
+    }
+    assert response.symbol == "BTC"
+    assert response.providerSymbol == "X:BTCUSD"
+    assert response.interval == "5m"
+    assert response.rowCount == 1
+    assert response.rows[0].vwap == 101125.25
+    assert response.rows[0].transactions == 42
+
+
+def test_get_crypto_intraday_bars_rejects_unexpected_gateway_payload() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"ticker": "X:BTCUSD", "results": []})
+
+    client = _build_client(transport=httpx.MockTransport(handler))
+    try:
+        with pytest.raises(MassiveGatewayError, match="Unexpected Massive crypto intraday bars payload"):
+            client.get_crypto_intraday_bars(
+                symbol="BTC",
+                interval="1m",
+                from_timestamp="2026-05-20T00:00:00Z",
+                to_timestamp="2026-05-20T00:01:00Z",
+            )
+    finally:
+        client.close()
+
+
+def test_get_crypto_intraday_bars_validates_required_query_fields() -> None:
+    client = _build_client(transport=httpx.MockTransport(lambda _request: httpx.Response(200, json={})))
+    try:
+        with pytest.raises(ValueError, match="symbol is required"):
+            client.get_crypto_intraday_bars(
+                symbol=" ",
+                interval="1m",
+                from_timestamp="2026-05-20T00:00:00Z",
+                to_timestamp="2026-05-20T00:01:00Z",
+            )
+        with pytest.raises(ValueError, match="interval must be one of"):
+            client.get_crypto_intraday_bars(
+                symbol="BTC",
+                interval="30m",  # type: ignore[arg-type]
+                from_timestamp="2026-05-20T00:00:00Z",
+                to_timestamp="2026-05-20T00:01:00Z",
+            )
+        with pytest.raises(ValueError, match="limit must be between"):
+            client.get_crypto_intraday_bars(
+                symbol="BTC",
+                interval="1m",
+                from_timestamp="2026-05-20T00:00:00Z",
+                to_timestamp="2026-05-20T00:01:00Z",
+                limit=50001,
+            )
+    finally:
+        client.close()
