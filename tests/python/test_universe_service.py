@@ -1,6 +1,19 @@
 from asset_allocation_runtime_common.strategy_engine import universe as universe_service
 
 
+def test_build_table_specs_recognizes_as_of_date_tables() -> None:
+    specs = universe_service._build_table_specs(
+        [
+            ("quiver_wall_street_bets_daily", "symbol", "text", "text"),
+            ("quiver_wall_street_bets_daily", "as_of_date", "date", "date"),
+            ("quiver_wall_street_bets_daily", "mention_count_90d", "integer", "int4"),
+        ]
+    )
+
+    assert "quiver_wall_street_bets_daily" in specs
+    assert specs["quiver_wall_street_bets_daily"].as_of_column == "as_of_date"
+
+
 def test_gold_catalog_exposes_us_liquid_governed_fields(monkeypatch) -> None:
     specs = {
         "market_data": universe_service.UniverseTableSpec(
@@ -130,4 +143,43 @@ def test_gold_catalog_exposes_runner_discovery_fields(monkeypatch) -> None:
         "runner.days_since_breakout",
         "runner.breakout_hold_1d",
         "runner.failed_breakout_1d",
+    }.issubset(fields)
+
+
+def test_gold_catalog_exposes_alternative_data_observed_fields(monkeypatch) -> None:
+    specs = {
+        table_name: universe_service.UniverseTableSpec(
+            name=table_name,
+            as_of_column="as_of_date",
+            columns={
+                "as_of_date": universe_service.UniverseColumnSpec(
+                    name="as_of_date",
+                    data_type="date",
+                    value_kind="date",
+                    operators=universe_service._NUMBER_OPERATORS,
+                )
+            },
+        )
+        for table_name in (
+            "quiver_wall_street_bets_daily",
+            "quiver_insider_trading_daily",
+            "quiver_political_trading_daily",
+            "quiver_government_contracts_daily",
+            "quiver_institutional_holding_changes_daily",
+            "quiver_patents_daily",
+            "quiver_congress_holdings_daily",
+        )
+    }
+    monkeypatch.setattr(universe_service, "_load_gold_table_specs", lambda _dsn: specs)
+
+    fields = {field["field"] for field in universe_service.list_gold_universe_catalog("postgresql://test")["fields"]}
+
+    assert {
+        "alternative.wall_street_bets_observed_date",
+        "alternative.insider_trading_observed_date",
+        "alternative.congressional_trading_observed_date",
+        "alternative.government_contract_observed_date",
+        "alternative.institutional_holding_observed_date",
+        "alternative.patent_observed_date",
+        "alternative.congress_holding_observed_date",
     }.issubset(fields)

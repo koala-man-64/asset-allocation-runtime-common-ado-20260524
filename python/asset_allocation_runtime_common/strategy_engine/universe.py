@@ -18,7 +18,7 @@ from asset_allocation_runtime_common.strategy_engine.contracts import (
 logger = logging.getLogger(__name__)
 
 _IDENTIFIER_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
-_AS_OF_COLUMN_CANDIDATES = ("as_of_ts", "timestamp", "ts", "datetime", "date", "obs_date")
+_AS_OF_COLUMN_CANDIDATES = ("as_of_ts", "timestamp", "ts", "datetime", "date", "obs_date", "as_of_date")
 _NUMERIC_TYPES = {
     "smallint",
     "integer",
@@ -111,6 +111,55 @@ _FIELD_BINDING_SPECS: tuple[tuple[str, str, str, str, tuple[UniverseConditionOpe
     ("market.timestamp", "market_data", "timestamp", "datetime", _NUMBER_OPERATORS),
     ("returns.return_20d", "market_data", "return_20d", "number", _NUMBER_OPERATORS),
     ("returns.return_126d", "market_data", "return_126d", "number", _NUMBER_OPERATORS),
+    (
+        "alternative.wall_street_bets_observed_date",
+        "quiver_wall_street_bets_daily",
+        "as_of_date",
+        "date",
+        _NUMBER_OPERATORS,
+    ),
+    (
+        "alternative.insider_trading_observed_date",
+        "quiver_insider_trading_daily",
+        "as_of_date",
+        "date",
+        _NUMBER_OPERATORS,
+    ),
+    (
+        "alternative.congressional_trading_observed_date",
+        "quiver_political_trading_daily",
+        "as_of_date",
+        "date",
+        _NUMBER_OPERATORS,
+    ),
+    (
+        "alternative.government_contract_observed_date",
+        "quiver_government_contracts_daily",
+        "as_of_date",
+        "date",
+        _NUMBER_OPERATORS,
+    ),
+    (
+        "alternative.institutional_holding_observed_date",
+        "quiver_institutional_holding_changes_daily",
+        "as_of_date",
+        "date",
+        _NUMBER_OPERATORS,
+    ),
+    (
+        "alternative.patent_observed_date",
+        "quiver_patents_daily",
+        "as_of_date",
+        "date",
+        _NUMBER_OPERATORS,
+    ),
+    (
+        "alternative.congress_holding_observed_date",
+        "quiver_congress_holdings_daily",
+        "as_of_date",
+        "date",
+        _NUMBER_OPERATORS,
+    ),
     ("qmom.adr_pct_20d", "market_data", "qmom_adr_pct_20d", "number", _NUMBER_OPERATORS),
     ("qmom.volume_ratio_1d_50d", "market_data", "qmom_volume_ratio_1d_50d", "number", _NUMBER_OPERATORS),
     (
