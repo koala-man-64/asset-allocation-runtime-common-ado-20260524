@@ -773,6 +773,20 @@ def _target_quantities_for_pending_targets(
     }
 
 
+def _apply_position_regime_target_quantities(
+    target_qty_by_symbol: dict[str, float],
+    *,
+    positions: dict[str, PositionState],
+) -> dict[str, float]:
+    filtered: dict[str, float] = {}
+    for symbol, target_qty in target_qty_by_symbol.items():
+        current_position = positions.get(symbol)
+        if current_position is None or current_position.quantity <= 1e-9:
+            continue
+        filtered[symbol] = min(float(target_qty), float(current_position.quantity))
+    return filtered
+
+
 def _score_snapshot(
     snapshot: pd.DataFrame,
     *,
@@ -1949,6 +1963,13 @@ def execute_backtest_run(
                 model_name=definition.regime_model_name,
                 model_version=definition.regime_model_version,
             )
+            position_policy = getattr(definition.strategy_config, "positionPolicy", None)
+            position_gate_decision = _gate_decision(
+                getattr(position_policy, "regimeGate", None),
+                regime_row,
+                model_name=definition.regime_model_name,
+                model_version=definition.regime_model_version,
+            )
             regime_trace_rows.append(
                 {
                     "date": current_ts.isoformat(),
@@ -1976,6 +1997,7 @@ def execute_backtest_run(
                         "rebalance": rebalance_gate_decision,
                         "risk": risk_gate_decision,
                         "exit": exit_gate_decision,
+                        "position": position_gate_decision,
                     },
                 }
             )
@@ -2019,6 +2041,11 @@ def execute_backtest_run(
                     market_equity_open=market_equity_open,
                     definition=definition,
                 )
+                if position_policy is not None and not _gate_is_active(position_gate_decision):
+                    target_qty_by_symbol = _apply_position_regime_target_quantities(
+                        target_qty_by_symbol,
+                        positions=positions,
+                    )
 
             all_symbols = sorted(set(positions.keys()) | set(target_qty_by_symbol.keys()))
             for symbol in all_symbols:

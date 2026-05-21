@@ -9,6 +9,7 @@ import pytest
 from asset_allocation_runtime_common.backtesting.runtime_engine import (
     RebalanceTarget,
     ResolvedBacktestDefinition,
+    _apply_position_regime_target_quantities,
     _build_snapshot_symbol_index,
     _execution_settings_from_run,
     _score_snapshot,
@@ -20,6 +21,7 @@ from asset_allocation_runtime_common.backtesting.runtime_engine import (
 )
 from asset_allocation_runtime_common.ranking_engine.contracts import RankingSchemaConfig
 from asset_allocation_runtime_common.strategy_engine.contracts import StrategyConfig
+from asset_allocation_runtime_common.strategy_engine.position_state import PositionState
 
 
 def _sample_universe() -> SimpleNamespace:
@@ -149,6 +151,30 @@ def test_target_quantities_reject_long_only_overallocation() -> None:
                 top_n=2,
             ),
         )
+
+
+def test_position_regime_gate_target_quantities_are_reduce_only() -> None:
+    positions = {
+        "MSFT": PositionState(
+            symbol="MSFT",
+            entry_date=datetime(2026, 3, 2, 14, 30, tzinfo=timezone.utc),
+            entry_price=100.0,
+            quantity=200.0,
+        ),
+        "NVDA": PositionState(
+            symbol="NVDA",
+            entry_date=datetime(2026, 3, 2, 14, 30, tzinfo=timezone.utc),
+            entry_price=100.0,
+            quantity=400.0,
+        ),
+    }
+
+    targets = _apply_position_regime_target_quantities(
+        {"MSFT": 500.0, "AAPL": 300.0, "NVDA": 100.0},
+        positions=positions,
+    )
+
+    assert targets == {"MSFT": 200.0, "NVDA": 100.0}
 
 
 def test_validate_backtest_submission_rejects_option_only_policy() -> None:
