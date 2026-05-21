@@ -6,6 +6,49 @@ from typing import Any
 from asset_allocation_runtime_common.control_plane_transport import ControlPlaneRequestError, ControlPlaneTransport
 
 
+def _optional_int(value: Any) -> int | None:
+    if value is None:
+        return None
+    if isinstance(value, str) and not value.strip():
+        return None
+    return int(value)
+
+
+def _normalize_component_ref_pin(
+    normalized: dict[str, Any],
+    *,
+    ref_key: str,
+    legacy_name_key: str,
+    legacy_version_key: str,
+) -> None:
+    component_refs = normalized.get("componentRefs")
+    if not isinstance(component_refs, dict):
+        return
+    ref_payload = component_refs.get(ref_key)
+    if not isinstance(ref_payload, dict):
+        return
+
+    ref_name = str(ref_payload.get("name") or "").strip()
+    if not ref_name:
+        return
+
+    legacy_name = str(normalized.get(legacy_name_key) or "").strip()
+    if legacy_name and legacy_name != ref_name:
+        raise ValueError(f"componentRefs.{ref_key}.name conflicts with {legacy_name_key}.")
+    normalized[legacy_name_key] = ref_name
+
+    ref_version = _optional_int(ref_payload.get("version"))
+    legacy_version = _optional_int(normalized.get(legacy_version_key))
+    if ref_version is None:
+        if legacy_version is not None:
+            raise ValueError(f"componentRefs.{ref_key}.version conflicts with {legacy_version_key}.")
+        normalized.pop(legacy_version_key, None)
+        return
+    if legacy_version is not None and legacy_version != ref_version:
+        raise ValueError(f"componentRefs.{ref_key}.version conflicts with {legacy_version_key}.")
+    normalized[legacy_version_key] = ref_version
+
+
 def normalize_strategy_config_document(config: Any) -> dict[str, Any]:
     if not isinstance(config, dict):
         return {}
@@ -44,17 +87,12 @@ def normalize_strategy_config_document(config: Any) -> dict[str, Any]:
             ("universe", "universeConfigName", "universeConfigVersion"),
             ("ranking", "rankingSchemaName", "rankingSchemaVersion"),
         ):
-            ref_payload = component_refs.get(ref_key)
-            if not isinstance(ref_payload, dict):
-                continue
-            ref_name = str(ref_payload.get("name") or "").strip()
-            if not ref_name:
-                continue
-            normalized[legacy_name_key] = ref_name
-            if ref_payload.get("version") is None:
-                normalized.pop(legacy_version_key, None)
-            else:
-                normalized[legacy_version_key] = ref_payload.get("version")
+            _normalize_component_ref_pin(
+                normalized,
+                ref_key=ref_key,
+                legacy_name_key=legacy_name_key,
+                legacy_version_key=legacy_version_key,
+            )
 
     return normalized
 

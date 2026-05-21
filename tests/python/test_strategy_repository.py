@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import httpx
+import pytest
 
 from asset_allocation_runtime_common.control_plane_transport import ControlPlaneTransport, ControlPlaneTransportConfig
 from asset_allocation_runtime_common.strategy_engine import StrategyConfig
@@ -76,12 +77,12 @@ def test_strategy_config_accepts_component_refs_and_normalization_preserves_them
     assert normalized["componentRefs"]["exitPolicy"] == {"name": "rank_decay_exit", "version": 1}
 
 
-def test_normalize_strategy_config_document_aligns_legacy_pins_with_component_refs() -> None:
+def test_normalize_strategy_config_document_aligns_matching_legacy_pins_with_component_refs() -> None:
     payload = {
-        "universeConfigName": "legacy-universe",
-        "universeConfigVersion": 2,
-        "rankingSchemaName": "legacy-ranking",
-        "rankingSchemaVersion": 4,
+        "universeConfigName": "ref-universe",
+        "universeConfigVersion": 11,
+        "rankingSchemaName": "ref-ranking",
+        "rankingSchemaVersion": 9,
         "componentRefs": {
             "universe": {"name": "ref-universe", "version": 11},
             "ranking": {"name": "ref-ranking", "version": 9},
@@ -97,6 +98,44 @@ def test_normalize_strategy_config_document_aligns_legacy_pins_with_component_re
     assert normalized["universeConfigVersion"] == 11
     assert normalized["rankingSchemaName"] == "ref-ranking"
     assert normalized["rankingSchemaVersion"] == 9
+
+
+def test_normalize_strategy_config_document_rejects_component_ref_drift() -> None:
+    payload = {
+        "universeConfigName": "legacy-universe",
+        "universeConfigVersion": 2,
+        "rankingSchemaName": "legacy-ranking",
+        "rankingSchemaVersion": 4,
+        "componentRefs": {
+            "universe": {"name": "ref-universe", "version": 11},
+            "ranking": {"name": "legacy-ranking", "version": 4},
+        },
+        "rebalance": "weekly",
+        "longOnly": True,
+        "topN": 25,
+    }
+
+    with pytest.raises(ValueError, match="componentRefs\\.universe\\.name conflicts with universeConfigName"):
+        normalize_strategy_config_document(payload)
+
+
+def test_normalize_strategy_config_document_rejects_component_ref_version_drift() -> None:
+    payload = {
+        "universeConfigName": "ref-universe",
+        "universeConfigVersion": 2,
+        "rankingSchemaName": "ref-ranking",
+        "rankingSchemaVersion": 4,
+        "componentRefs": {
+            "universe": {"name": "ref-universe", "version": 11},
+            "ranking": {"name": "ref-ranking", "version": 4},
+        },
+        "rebalance": "weekly",
+        "longOnly": True,
+        "topN": 25,
+    }
+
+    with pytest.raises(ValueError, match="componentRefs\\.universe\\.version conflicts with universeConfigVersion"):
+        normalize_strategy_config_document(payload)
 
 
 def test_get_strategy_reads_http_detail_and_normalizes_config() -> None:

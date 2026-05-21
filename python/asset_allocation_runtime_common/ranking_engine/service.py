@@ -24,7 +24,7 @@ from asset_allocation_runtime_common.ranking_engine.naming import build_scoped_i
 from asset_allocation_runtime_common.ranking_repository import RankingRepository
 from asset_allocation_runtime_common.strategy_engine import StrategyConfig, UniverseCondition, UniverseDefinition, UniverseGroup
 from asset_allocation_runtime_common.strategy_engine import universe as universe_service
-from asset_allocation_runtime_common.strategy_repository import StrategyRepository
+from asset_allocation_runtime_common.strategy_repository import StrategyRepository, normalize_strategy_config_document
 from asset_allocation_runtime_common.universe_repository import UniverseRepository
 
 logger = logging.getLogger(__name__)
@@ -255,7 +255,7 @@ def _load_strategy(
         raise ValueError(f"Strategy '{strategy_name}' not found.")
 
     normalized = dict(strategy)
-    normalized["config"] = StrategyConfig.model_validate(strategy.get("config") or {})
+    normalized["config"] = StrategyConfig.model_validate(normalize_strategy_config_document(strategy.get("config")))
     return normalized
 
 
@@ -271,9 +271,17 @@ def _load_materialization_context(
         raise ValueError(f"Strategy '{strategy_name}' does not reference a ranking schema.")
 
     ranking_repo = RankingRepository(dsn)
-    ranking_schema_record = ranking_repo.get_ranking_schema(strategy_config.rankingSchemaName)
+    ranking_schema_record = ranking_repo.get_ranking_schema_revision(
+        strategy_config.rankingSchemaName,
+        strategy_config.rankingSchemaVersion,
+    )
     if not ranking_schema_record:
-        raise ValueError(f"Ranking schema '{strategy_config.rankingSchemaName}' not found.")
+        version_suffix = (
+            f" version '{strategy_config.rankingSchemaVersion}'"
+            if strategy_config.rankingSchemaVersion is not None
+            else ""
+        )
+        raise ValueError(f"Ranking schema '{strategy_config.rankingSchemaName}'{version_suffix} not found.")
 
     ranking_schema = RankingSchemaConfig.model_validate(ranking_schema_record["config"])
     strategy_universe = _resolve_strategy_universe(dsn, strategy_config)
@@ -523,12 +531,28 @@ def _compute_rankings_dataframe(
 def _resolve_strategy_universe(dsn: str, strategy_config: StrategyConfig) -> UniverseDefinition:
     if strategy_config.universe is not None:
         return _coerce_universe_definition(strategy_config.universe)
+    universe_ref = strategy_config.componentRefs.universe if strategy_config.componentRefs else None
+    if universe_ref is not None:
+        repo = UniverseRepository(dsn)
+        universe = repo.get_universe_config_revision(universe_ref.name, universe_ref.version)
+        if not universe:
+            version_suffix = f" version '{universe_ref.version}'" if universe_ref.version is not None else ""
+            raise ValueError(f"Universe config '{universe_ref.name}'{version_suffix} not found.")
+        return _coerce_universe_definition(universe.get("config") or {})
     if not strategy_config.universeConfigName:
         raise ValueError("Strategy config must reference universeConfigName.")
     repo = UniverseRepository(dsn)
-    universe = repo.get_universe_config(strategy_config.universeConfigName)
+    universe = repo.get_universe_config_revision(
+        strategy_config.universeConfigName,
+        strategy_config.universeConfigVersion,
+    )
     if not universe:
-        raise ValueError(f"Universe config '{strategy_config.universeConfigName}' not found.")
+        version_suffix = (
+            f" version '{strategy_config.universeConfigVersion}'"
+            if strategy_config.universeConfigVersion is not None
+            else ""
+        )
+        raise ValueError(f"Universe config '{strategy_config.universeConfigName}'{version_suffix} not found.")
     return _coerce_universe_definition(universe.get("config") or {})
 
 
@@ -536,7 +560,7 @@ def _resolve_ranking_universe(dsn: str, ranking_schema: RankingSchemaConfig) -> 
     if not ranking_schema.universeConfigName:
         raise ValueError("Ranking schema config must reference universeConfigName.")
     repo = UniverseRepository(dsn)
-    universe = repo.get_universe_config(ranking_schema.universeConfigName)
+    universe = repo.get_universe_config_revision(ranking_schema.universeConfigName)
     if not universe:
         raise ValueError(f"Universe config '{ranking_schema.universeConfigName}' not found.")
     return _coerce_universe_definition(universe.get("config") or {})

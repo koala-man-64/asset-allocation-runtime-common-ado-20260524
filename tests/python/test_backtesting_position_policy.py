@@ -192,7 +192,9 @@ def test_execution_settings_from_run_accepts_legacy_assumptions_payload() -> Non
     assert settings.commissionBps == pytest.approx(2.0)
 
 
-def test_resolve_backtest_definition_from_config_prefers_component_refs(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_resolve_backtest_definition_from_config_uses_matching_component_refs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setenv("ASSET_ALLOCATION_API_BASE_URL", "http://localhost:8000")
     monkeypatch.setenv("ASSET_ALLOCATION_API_SCOPE", "api://test/.default")
     captured: dict[str, object] = {}
@@ -255,10 +257,10 @@ def test_resolve_backtest_definition_from_config_prefers_component_refs(monkeypa
     definition = resolve_backtest_definition_from_config(
         "postgresql://test:test@localhost:5432/asset_allocation",
         strategy_config_raw={
-            "universeConfigName": "legacy-universe",
-            "universeConfigVersion": 2,
-            "rankingSchemaName": "legacy-ranking",
-            "rankingSchemaVersion": 4,
+            "universeConfigName": "ref-universe",
+            "universeConfigVersion": 11,
+            "rankingSchemaName": "ref-ranking",
+            "rankingSchemaVersion": 9,
             "rebalance": "weekly",
             "longOnly": True,
             "topN": 2,
