@@ -9,6 +9,17 @@ pool:
 variables:
   AZURE_ARTIFACTS_FEED: asset-allocation-packages
   AZURE_ARTIFACTS_PROJECT_FEED: AdaptiveAssetAllocation/asset-allocation-packages
+  DEPENDENT_PIPELINES_TO_RETRY: >-
+    asset-allocation-control-plane-ci,
+    asset-allocation-control-plane-security,
+    asset-allocation-control-plane-release,
+    asset-allocation-jobs-quality,
+    asset-allocation-jobs-security,
+    asset-allocation-jobs-release
+  DEPENDENT_PIPELINE_RETRY_BRANCHES: refs/heads/main
+  DEPENDENT_PIPELINE_RETRY_FAIL_ON_ERROR: "false"
+  DEPENDENT_PIPELINE_RETRY_LOOKBACK_HOURS: "24"
+  DEPENDENT_PIPELINE_RETRY_MAX_PER_PIPELINE: "1"
   PYTHON_VERSION: "3.14"
 
 resources:
@@ -165,3 +176,31 @@ stages:
                 - publish: artifacts
                   artifact: runtime-common-release
                   displayName: Publish retained release manifest and package
+
+  - stage: RetryDependentPipelines
+    displayName: Retry dependent failed pipelines
+    dependsOn: Release
+    condition: succeeded()
+    jobs:
+      - job: RetryRecentFailedDependentRuns
+        displayName: Retry recent failed dependent runs
+        steps:
+          - checkout: self
+
+          - task: UsePythonVersion@0
+            inputs:
+              versionSpec: "$(PYTHON_VERSION)"
+
+          - script: |
+              set -euo pipefail
+              python scripts/azure_devops/retry_dependent_pipeline_runs.py
+            displayName: Queue best-effort dependent pipeline retries
+            env:
+              DEPENDENT_PIPELINES_TO_RETRY: $(DEPENDENT_PIPELINES_TO_RETRY)
+              DEPENDENT_PIPELINE_RETRY_BRANCHES: $(DEPENDENT_PIPELINE_RETRY_BRANCHES)
+              DEPENDENT_PIPELINE_RETRY_FAIL_ON_ERROR: $(DEPENDENT_PIPELINE_RETRY_FAIL_ON_ERROR)
+              DEPENDENT_PIPELINE_RETRY_LOOKBACK_HOURS: $(DEPENDENT_PIPELINE_RETRY_LOOKBACK_HOURS)
+              DEPENDENT_PIPELINE_RETRY_MAX_PER_PIPELINE: $(DEPENDENT_PIPELINE_RETRY_MAX_PER_PIPELINE)
+              SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+              SYSTEM_COLLECTIONURI: $(System.CollectionUri)
+              SYSTEM_TEAMPROJECT: $(System.TeamProject)

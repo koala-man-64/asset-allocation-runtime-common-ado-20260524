@@ -15,6 +15,7 @@
 - `release.yml` is an Azure pipeline triggered by successful `asset-allocation-runtime-common-ci` runs on `main`.
 - It publishes the committed runtime-common package version to Azure Artifacts and writes `artifacts/release-manifest.json`.
 - The `asset-allocation-contracts-release` pipeline resource is a non-triggering gate; it preserves the contracts -> runtime-common release train without starting runtime-common release by itself.
+- After the package publish stage succeeds, the release runs a best-effort Azure DevOps retry sweep for recent failed downstream `main` pipeline runs that may have been blocked on the runtime-common package becoming available.
 - Consumer repos should validate any repinned runtime-common version through their normal CI and release checks before production rollout.
 
 ### Azure DevOps configuration
@@ -25,6 +26,8 @@ The release pipeline requires these Azure DevOps resources:
 - Non-triggering pipeline resource: `asset-allocation-contracts-release`
 - Feed: `AdaptiveAssetAllocation/asset-allocation-packages`
 - Environment: `prod-package-release`
+- OAuth token access for the release job and build-service queue permission on these dependent pipelines:
+  `asset-allocation-control-plane-ci`, `asset-allocation-control-plane-security`, `asset-allocation-control-plane-release`, `asset-allocation-jobs-quality`, `asset-allocation-jobs-security`, and `asset-allocation-jobs-release`
 
 This repo tracks the expected configuration in `docs/ops/env-contract.csv` and `.env.template`.
 
@@ -53,7 +56,9 @@ Use `-DryRun` to preview actions without changing Azure DevOps or Key Vault sett
 
 ### Release flow
 
-Merge the versioned runtime-common change to `main`. CI validates the exact contracts pin, package build, wheel and sdist metadata, ruff, and tests. A successful `asset-allocation-runtime-common-ci` run triggers `asset-allocation-runtime-common-release`; release re-runs validation, publishes to Azure Artifacts, and records SHA256 hashes for every wheel and sdist in `artifacts/release-manifest.json`.
+Merge the versioned runtime-common change to `main`. CI validates the exact contracts pin, package build, wheel and sdist metadata, ruff, and tests. A successful `asset-allocation-runtime-common-ci` run triggers `asset-allocation-runtime-common-release`; release re-runs validation, publishes to Azure Artifacts, records SHA256 hashes for every wheel and sdist in `artifacts/release-manifest.json`, then queues one retry per configured dependent pipeline when its latest recent `main` run is failed, canceled, or partially succeeded.
+
+The retry sweep is best-effort by default so a downstream queue-permission issue does not turn a successfully published runtime-common package into a failed upstream release. To make retry failures block the release job, set `DEPENDENT_PIPELINE_RETRY_FAIL_ON_ERROR` to `true`.
 
 ### Local release metadata preview
 

@@ -577,10 +577,10 @@ This is the current isolated validation baseline for the package and part of the
 
 Reducing this validation weakens confidence in the published artifact and must be treated as a release-quality decision.
 
-### Release and Downstream Dispatch Behavior
+### Release and Downstream Retry Behavior
 **Contract**
 
-The manually dispatched release workflow runs from `main`, determines whether the tracked package version can be reused or must be bumped according to the requested semver increment, updates the tracked release baseline when needed, creates the release tag, builds and publishes the Python package, writes `artifacts/release-manifest.json`, and dispatches `runtime_common_released` to jobs. Consumer repos are expected to pin exact versions and record them in their release manifests.
+The Azure DevOps release pipeline runs after successful `main` CI, builds and publishes the Python package, writes `artifacts/release-manifest.json`, and then runs a best-effort retry sweep for recent failed downstream `main` pipeline runs that may have been blocked on the newly published runtime-common package. Consumer repos are expected to pin exact versions and record them in their release manifests.
 
 **Why**
 

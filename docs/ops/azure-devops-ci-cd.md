@@ -6,7 +6,7 @@ This repo now uses Azure Pipelines and Azure Artifacts for CI, release, and pack
 
 - `azure-pipelines/ci.yml`: PR and `main` validation, exact contracts pin verification, ruff, tests, and package build.
 - `azure-pipelines/security.yml`: PR, `main`, and weekly dependency audit.
-- `azure-pipelines/release.yml`: CI-triggered release to `prod-package-release`, with a non-triggering contracts release resource gate.
+- `azure-pipelines/release.yml`: CI-triggered release to `prod-package-release`, with a non-triggering contracts release resource gate and a best-effort retry sweep for recent failed downstream Azure Pipelines runs.
 
 ## Package Feed
 
@@ -15,6 +15,8 @@ Internal Python dependencies resolve from `AdaptiveAssetAllocation/asset-allocat
 Do not use GitHub package secrets (`PYTHON_PUBLISH_USERNAME`, `PYTHON_PUBLISH_PASSWORD`, `PYTHON_PACKAGE_INDEX_URL`, or GitHub App dispatch secrets) for Azure DevOps.
 
 Release is driven only by the `asset-allocation-runtime-common-ci` pipeline resource after successful `main` CI. The `asset-allocation-contracts-release` resource remains available to pin the upstream release train but uses `trigger: none`.
+
+After a successful publish, release queues retries for recent failed `main` runs in the configured runtime-common consumer pipelines: control-plane CI/security/release and jobs quality/security/release. The retry step uses `$(System.AccessToken)` and must not use GitHub package or dispatch secrets.
 
 ## Package Prerequisites
 
