@@ -158,3 +158,20 @@ def test_catalog_includes_consolidated_bronze_quiver_job() -> None:
     assert metadata.jobRole == "load"
     assert metadata.triggerOwner == "schedule"
     assert metadata.metadataStatus == "valid"
+
+
+def test_catalog_includes_currency_intraday_medallion_jobs() -> None:
+    assert expected_job_metadata("bronze-currency-intraday-job").jobKey == "currency-intraday"  # type: ignore[union-attr]
+    assert expected_job_metadata("silver-currency-intraday-job").jobRole == "transform"  # type: ignore[union-attr]
+    assert expected_job_metadata("gold-currency-intraday-job").jobRole == "publish"  # type: ignore[union-attr]
+
+    metadata = validate_job_metadata_tags(
+        "bronze-currency-intraday-job",
+        {
+            "job-category": "data-pipeline",
+            "job-key": "currency-intraday",
+            "job-role": "load",
+            "trigger-owner": "schedule",
+        },
+    )
+    assert metadata.metadataStatus == "valid"

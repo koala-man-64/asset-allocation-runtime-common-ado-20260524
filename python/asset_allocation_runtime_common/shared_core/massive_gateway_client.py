@@ -15,8 +15,8 @@ from typing import Any, Callable, Optional
 import httpx
 
 from asset_allocation_contracts.intraday import (
-    CryptoIntradayBarInterval,
-    CryptoIntradayBarsResponse,
+    CurrencyIntradayBarInterval,
+    CurrencyIntradayBarsResponse,
 )
 
 from asset_allocation_runtime_common.api_gateway_auth import build_access_token_provider
@@ -42,7 +42,7 @@ _DEFAULT_REQUEST_RETRY_MAX_DELAY_SECONDS = 8.0
 _API_WARMUP_PROBE_PATH = "/healthz"
 _RETRYABLE_WARMUP_STATUS_CODES = {408, 425, 429, 500, 502, 503, 504}
 _RETRYABLE_REQUEST_STATUS_CODES = {408, 425, 500, 502, 503, 504}
-_CRYPTO_INTRADAY_BAR_INTERVALS = {"1m", "5m", "15m"}
+_CURRENCY_INTRADAY_BAR_INTERVALS = {"1m", "5m", "15m"}
 try:
     _GATEWAY_TRACE_ERROR_LIMIT = max(1, int(str(os.environ.get("MASSIVE_GATEWAY_TRACE_ERROR_LIMIT") or "200").strip()))
 except Exception:
@@ -685,22 +685,22 @@ class MassiveGatewayClient:
         resp = self._request("/api/providers/massive/market-history", params=params)
         return resp.json()
 
-    def get_crypto_intraday_bars(
+    def get_currency_intraday_bars(
         self,
         *,
         symbol: str,
-        interval: CryptoIntradayBarInterval,
+        interval: CurrencyIntradayBarInterval,
         from_timestamp: str,
         to_timestamp: str,
         adjusted: bool = True,
         limit: int = 50000,
         pagination: bool = True,
-    ) -> CryptoIntradayBarsResponse:
+    ) -> CurrencyIntradayBarsResponse:
         normalized_symbol = _strip_or_none(symbol)
         if normalized_symbol is None:
             raise ValueError("symbol is required.")
         normalized_interval = _strip_or_none(interval)
-        if normalized_interval not in _CRYPTO_INTRADAY_BAR_INTERVALS:
+        if normalized_interval not in _CURRENCY_INTRADAY_BAR_INTERVALS:
             raise ValueError("interval must be one of: 1m, 5m, 15m.")
         from_value = _strip_or_none(from_timestamp)
         if from_value is None:
@@ -721,13 +721,14 @@ class MassiveGatewayClient:
             "limit": normalized_limit,
             "pagination": "true" if pagination else "false",
         }
-        resp = self._request("/api/providers/massive/time-series/crypto-bars", params=params)
+        path = "/api/providers/massive/time-series/currency-bars"
+        resp = self._request(path, params=params)
         try:
-            return CryptoIntradayBarsResponse.model_validate(resp.json())
+            return CurrencyIntradayBarsResponse.model_validate(resp.json())
         except Exception as exc:
             raise MassiveGatewayError(
-                "Unexpected Massive crypto intraday bars payload.",
-                payload={"path": "/api/providers/massive/time-series/crypto-bars"},
+                "Unexpected Massive currency intraday bars payload.",
+                payload={"path": path},
             ) from redact_exception_cause(exc)
 
     def get_unified_snapshot(
