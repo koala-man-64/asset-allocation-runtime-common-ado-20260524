@@ -80,6 +80,17 @@ class RankingRepository:
         )
         return payload if isinstance(payload, dict) else {}
 
+    def guard_refresh(self, strategy_name: str, *, claim_token: str, error: str) -> dict[str, Any]:
+        payload = self.transport.request_json(
+            "POST",
+            f"/api/internal/rankings/refresh/{strategy_name}/guard",
+            json_body={
+                "claimToken": claim_token,
+                "error": error,
+            },
+        )
+        return payload if isinstance(payload, dict) else {}
+
     def save_ranking_schema(self, *args, **kwargs) -> None:
         raise NotImplementedError("Jobs repo does not mutate ranking control-plane state directly.")
 

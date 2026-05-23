@@ -8,6 +8,7 @@ def normalize_ranking_schema_config_payload(value: Any) -> dict[str, Any]:
     payload = _ranking_schema_config_payload(value)
     payload.pop("regimeGate", None)
     payload.pop("universeConfigName", None)
+    payload.pop("universeConfigVersion", None)
     return payload
 
 

@@ -239,7 +239,6 @@ def test_resolve_backtest_definition_from_config_uses_matching_component_refs(
             "name": name,
             "version": version or 7,
             "config": {
-                "universeConfigName": "fallback-universe",
                 "groups": [
                     {
                         "name": "quality",

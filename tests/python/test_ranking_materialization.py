@@ -33,7 +33,6 @@ def _universe(field: str = "market.close") -> dict[str, object]:
 
 def _ranking_schema_payload(**overrides: object) -> dict[str, object]:
     payload: dict[str, object] = {
-        "universeConfigName": "quality-universe",
         "groups": [
             {
                 "name": "momentum",
@@ -204,7 +203,6 @@ def test_legacy_ranking_regime_gate_is_stripped_for_pure_signal_materialization(
         end_date=date(2026, 3, 7),
         table_specs=_market_table_specs(),
         strategy_universe=universe,
-        ranking_universe=universe,
         required_columns={"market_data": {"close", "return_20d"}},
     )
 

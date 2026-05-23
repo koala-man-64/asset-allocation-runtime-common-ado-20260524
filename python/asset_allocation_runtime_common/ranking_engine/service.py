@@ -31,6 +31,10 @@ from asset_allocation_runtime_common.universe_repository import UniverseReposito
 logger = logging.getLogger(__name__)
 
 
+class FullHistoryRankingClaimGuardError(ValueError):
+    """Raised when a ranking materialization would unexpectedly reprocess full history."""
+
+
 @dataclass(frozen=True)
 class _UniverseSourceBinding:
     field: str
@@ -47,7 +51,6 @@ class _MaterializationContext:
     ranking_schema_version: int
     ranking_schema: RankingSchemaConfig
     strategy_universe: UniverseDefinition
-    ranking_universe: UniverseDefinition
     table_specs: dict[str, Any]
     required_columns: dict[str, set[str]]
 
@@ -119,9 +122,8 @@ def preview_strategy_rankings(
     strategy = _load_strategy(dsn, strategy_name)
     strategy_config: StrategyConfig = strategy["config"]
     strategy_universe = _resolve_strategy_universe(dsn, strategy_config)
-    ranking_universe = strategy_universe
     table_specs = universe_service._load_gold_table_specs(dsn)
-    required_columns = _collect_required_columns(strategy_universe, ranking_universe, schema)
+    required_columns = _collect_required_columns(strategy_universe, schema)
     ranked = _compute_rankings_dataframe(
         dsn,
         strategy_config=strategy_config,
@@ -130,7 +132,6 @@ def preview_strategy_rankings(
         end_date=as_of_date,
         table_specs=table_specs,
         strategy_universe=strategy_universe,
-        ranking_universe=ranking_universe,
         required_columns=required_columns,
     )
     preview_rows = [
@@ -154,7 +155,15 @@ def materialize_strategy_rankings(
     end_date: date | None = None,
     triggered_by: str = "manual",
     strategy_payload: Mapping[str, Any] | None = None,
+    allow_full_reprocess: bool = False,
+    full_reprocess_reason: str | None = None,
 ) -> dict[str, Any]:
+    normalized_full_reprocess_reason = str(full_reprocess_reason or "").strip() or None
+    if allow_full_reprocess and (start_date is None or end_date is None):
+        raise ValueError("allow_full_reprocess requires explicit start_date and end_date.")
+    if allow_full_reprocess and not normalized_full_reprocess_reason:
+        raise ValueError("allow_full_reprocess requires full_reprocess_reason.")
+
     context = _load_materialization_context(dsn, strategy_name, strategy_payload=strategy_payload)
     resolved_range = _resolve_date_range(
         dsn,
@@ -165,8 +174,8 @@ def materialize_strategy_rankings(
         end_date=end_date,
         table_specs=context.table_specs,
         strategy_universe=context.strategy_universe,
-        ranking_universe=context.ranking_universe,
         required_columns=context.required_columns,
+        allow_full_reprocess=allow_full_reprocess,
     )
 
     if resolved_range.noop:
@@ -202,7 +211,6 @@ def materialize_strategy_rankings(
         end_date=resolved_range.end_date,
         table_specs=context.table_specs,
         strategy_universe=context.strategy_universe,
-        ranking_universe=context.ranking_universe,
         required_columns=context.required_columns,
     )
     run_id = uuid.uuid4().hex
@@ -288,9 +296,8 @@ def _load_materialization_context(
         normalize_ranking_schema_config_payload(ranking_schema_record["config"])
     )
     strategy_universe = _resolve_strategy_universe(dsn, strategy_config)
-    ranking_universe = strategy_universe
     table_specs = universe_service._load_gold_table_specs(dsn)
-    required_columns = _collect_required_columns(strategy_universe, ranking_universe, ranking_schema)
+    required_columns = _collect_required_columns(strategy_universe, ranking_schema)
     output_table_name = str(strategy.get("output_table_name") or "").strip() or slugify_strategy_output_table(strategy_name)
     return _MaterializationContext(
         strategy_name=strategy_name,
@@ -300,7 +307,6 @@ def _load_materialization_context(
         ranking_schema_version=int(ranking_schema_record["version"]),
         ranking_schema=ranking_schema,
         strategy_universe=strategy_universe,
-        ranking_universe=ranking_universe,
         table_specs=table_specs,
         required_columns=required_columns,
     )
@@ -316,17 +322,12 @@ def _resolve_date_range(
     end_date: date | None,
     table_specs: dict[str, Any] | None = None,
     strategy_universe: UniverseDefinition | None = None,
-    ranking_universe: UniverseDefinition | None = None,
     required_columns: dict[str, set[str]] | None = None,
+    allow_full_reprocess: bool = False,
 ) -> _ResolvedDateRange:
     resolved_table_specs = table_specs or universe_service._load_gold_table_specs(dsn)
     resolved_strategy_universe = strategy_universe or _resolve_strategy_universe(dsn, strategy_config)
-    resolved_ranking_universe = ranking_universe or resolved_strategy_universe
-    referenced_columns = required_columns or _collect_required_columns(
-        resolved_strategy_universe,
-        resolved_ranking_universe,
-        ranking_schema,
-    )
+    referenced_columns = required_columns or _collect_required_columns(resolved_strategy_universe, ranking_schema)
     source_start_date, source_end_date = _load_source_date_bounds(
         dsn,
         table_specs=resolved_table_specs,
@@ -338,6 +339,19 @@ def _resolve_date_range(
         previous_watermark + timedelta(days=1) if previous_watermark is not None else source_start_date
     )
     resolved_end = end_date or source_end_date
+
+    if (
+        previous_watermark is not None
+        and not allow_full_reprocess
+        and resolved_start <= source_start_date
+        and resolved_end >= source_end_date
+    ):
+        raise FullHistoryRankingClaimGuardError(
+            "Claimed ranking refresh would reprocess the full available history "
+            f"({source_start_date.isoformat()} to {source_end_date.isoformat()}) for strategy "
+            f"'{strategy_name}' even though a watermark already exists at "
+            f"{previous_watermark.isoformat()}."
+        )
 
     if resolved_start > resolved_end:
         if start_date is None and end_date is None and previous_watermark is not None and previous_watermark >= source_end_date:
@@ -470,17 +484,11 @@ def _compute_rankings_dataframe(
     end_date: date,
     table_specs: dict[str, Any] | None = None,
     strategy_universe: UniverseDefinition | None = None,
-    ranking_universe: UniverseDefinition | None = None,
     required_columns: dict[str, set[str]] | None = None,
 ) -> pd.DataFrame:
     resolved_table_specs = table_specs or universe_service._load_gold_table_specs(dsn)
     resolved_strategy_universe = strategy_universe or _resolve_strategy_universe(dsn, strategy_config)
-    resolved_ranking_universe = ranking_universe or resolved_strategy_universe
-    resolved_required_columns = required_columns or _collect_required_columns(
-        resolved_strategy_universe,
-        resolved_ranking_universe,
-        ranking_schema,
-    )
+    resolved_required_columns = required_columns or _collect_required_columns(resolved_strategy_universe, ranking_schema)
     frames = _load_table_frames(
         dsn,
         table_specs=resolved_table_specs,
@@ -492,10 +500,7 @@ def _compute_rankings_dataframe(
     if merged.empty:
         return pd.DataFrame(columns=["date", "symbol", "score", "rank"])
 
-    filtered = merged[
-        _evaluate_universe_mask(merged, _universe_root(resolved_strategy_universe))
-        & _evaluate_universe_mask(merged, _universe_root(resolved_ranking_universe))
-    ].copy()
+    filtered = merged[_evaluate_universe_mask(merged, _universe_root(resolved_strategy_universe))].copy()
     if filtered.empty:
         return pd.DataFrame(columns=["date", "symbol", "score", "rank"])
 
@@ -559,25 +564,12 @@ def _resolve_strategy_universe(dsn: str, strategy_config: StrategyConfig) -> Uni
     return _coerce_universe_definition(universe.get("config") or {})
 
 
-def _resolve_ranking_universe(dsn: str, ranking_schema: RankingSchemaConfig) -> UniverseDefinition:
-    universe_config_name = getattr(ranking_schema, "universeConfigName", None)
-    if not universe_config_name:
-        raise ValueError("Ranking universe must be resolved from the strategy config.")
-    repo = UniverseRepository(dsn)
-    universe = repo.get_universe_config_revision(universe_config_name)
-    if not universe:
-        raise ValueError(f"Universe config '{universe_config_name}' not found.")
-    return _coerce_universe_definition(universe.get("config") or {})
-
-
 def _collect_required_columns(
     strategy_universe: UniverseDefinition,
-    ranking_universe: UniverseDefinition,
     ranking_schema: RankingSchemaConfig,
 ) -> dict[str, set[str]]:
     required: dict[str, set[str]] = {}
     _collect_universe_columns(_universe_root(strategy_universe), required)
-    _collect_universe_columns(_universe_root(ranking_universe), required)
     for group in ranking_schema.groups:
         for factor in group.factors:
             required.setdefault(factor.table, set()).add(factor.column)
@@ -1108,7 +1100,11 @@ def _upsert_ranking_watermark(
             ranking_schema_name = EXCLUDED.ranking_schema_name,
             ranking_schema_version = EXCLUDED.ranking_schema_version,
             output_table_name = EXCLUDED.output_table_name,
-            last_ranked_date = EXCLUDED.last_ranked_date,
+            last_ranked_date = COALESCE(
+                GREATEST(core.ranking_watermarks.last_ranked_date, EXCLUDED.last_ranked_date),
+                EXCLUDED.last_ranked_date,
+                core.ranking_watermarks.last_ranked_date
+            ),
             updated_at = NOW()
         """,
         (
