@@ -119,7 +119,7 @@ def preview_strategy_rankings(
     strategy = _load_strategy(dsn, strategy_name)
     strategy_config: StrategyConfig = strategy["config"]
     strategy_universe = _resolve_strategy_universe(dsn, strategy_config)
-    ranking_universe = _resolve_ranking_universe(dsn, schema)
+    ranking_universe = strategy_universe
     table_specs = universe_service._load_gold_table_specs(dsn)
     required_columns = _collect_required_columns(strategy_universe, ranking_universe, schema)
     ranked = _compute_rankings_dataframe(
@@ -288,7 +288,7 @@ def _load_materialization_context(
         normalize_ranking_schema_config_payload(ranking_schema_record["config"])
     )
     strategy_universe = _resolve_strategy_universe(dsn, strategy_config)
-    ranking_universe = _resolve_ranking_universe(dsn, ranking_schema)
+    ranking_universe = strategy_universe
     table_specs = universe_service._load_gold_table_specs(dsn)
     required_columns = _collect_required_columns(strategy_universe, ranking_universe, ranking_schema)
     output_table_name = str(strategy.get("output_table_name") or "").strip() or slugify_strategy_output_table(strategy_name)
@@ -321,7 +321,7 @@ def _resolve_date_range(
 ) -> _ResolvedDateRange:
     resolved_table_specs = table_specs or universe_service._load_gold_table_specs(dsn)
     resolved_strategy_universe = strategy_universe or _resolve_strategy_universe(dsn, strategy_config)
-    resolved_ranking_universe = ranking_universe or _resolve_ranking_universe(dsn, ranking_schema)
+    resolved_ranking_universe = ranking_universe or resolved_strategy_universe
     referenced_columns = required_columns or _collect_required_columns(
         resolved_strategy_universe,
         resolved_ranking_universe,
@@ -475,7 +475,7 @@ def _compute_rankings_dataframe(
 ) -> pd.DataFrame:
     resolved_table_specs = table_specs or universe_service._load_gold_table_specs(dsn)
     resolved_strategy_universe = strategy_universe or _resolve_strategy_universe(dsn, strategy_config)
-    resolved_ranking_universe = ranking_universe or _resolve_ranking_universe(dsn, ranking_schema)
+    resolved_ranking_universe = ranking_universe or resolved_strategy_universe
     resolved_required_columns = required_columns or _collect_required_columns(
         resolved_strategy_universe,
         resolved_ranking_universe,
@@ -560,12 +560,13 @@ def _resolve_strategy_universe(dsn: str, strategy_config: StrategyConfig) -> Uni
 
 
 def _resolve_ranking_universe(dsn: str, ranking_schema: RankingSchemaConfig) -> UniverseDefinition:
-    if not ranking_schema.universeConfigName:
-        raise ValueError("Ranking schema config must reference universeConfigName.")
+    universe_config_name = getattr(ranking_schema, "universeConfigName", None)
+    if not universe_config_name:
+        raise ValueError("Ranking universe must be resolved from the strategy config.")
     repo = UniverseRepository(dsn)
-    universe = repo.get_universe_config_revision(ranking_schema.universeConfigName)
+    universe = repo.get_universe_config_revision(universe_config_name)
     if not universe:
-        raise ValueError(f"Universe config '{ranking_schema.universeConfigName}' not found.")
+        raise ValueError(f"Universe config '{universe_config_name}' not found.")
     return _coerce_universe_definition(universe.get("config") or {})
 
 

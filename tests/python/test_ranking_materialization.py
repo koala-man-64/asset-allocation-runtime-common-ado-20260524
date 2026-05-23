@@ -81,6 +81,19 @@ def _market_table_specs() -> dict[str, object]:
     }
 
 
+def test_ranking_schema_payload_normalization_strips_legacy_universe_name() -> None:
+    normalized = normalize_ranking_schema_config_payload(
+        _ranking_schema_payload(
+            regimeGate={"blockedRegimes": ["high_volatility"]},
+            universeConfigName="legacy-universe",
+        )
+    )
+
+    assert "regimeGate" not in normalized
+    assert "universeConfigName" not in normalized
+    RankingSchemaConfig.model_validate(normalized)
+
+
 def test_materialization_context_uses_component_refs_and_revision_pins(monkeypatch: pytest.MonkeyPatch) -> None:
     captured: dict[str, list[tuple[str, int | None]]] = {"ranking": [], "universe": []}
 
@@ -125,7 +138,7 @@ def test_materialization_context_uses_component_refs_and_revision_pins(monkeypat
     assert context.ranking_schema_name == "ref-ranking"
     assert context.ranking_schema_version == 9
     assert captured["ranking"] == [("ref-ranking", 9)]
-    assert captured["universe"] == [("ref-universe", 11), ("quality-universe", None)]
+    assert captured["universe"] == [("ref-universe", 11)]
 
 
 def test_materialization_context_rejects_component_ref_drift() -> None:

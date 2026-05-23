@@ -71,7 +71,6 @@ def _definition_with_position_policy(
         ranking_schema_version=7,
         ranking_schema=RankingSchemaConfig.model_validate(
             {
-                "universeConfigName": "large-cap-quality",
                 "groups": [
                     {
                         "name": "quality",

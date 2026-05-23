@@ -419,17 +419,22 @@ _QUIVER_GOVERNMENT_CONTRACTS_INTEGER_COLUMNS = frozenset(
 _QUIVER_INSIDER_TRADING_COLUMNS: tuple[str, ...] = (
     "as_of_date",
     "symbol",
+    "buy_count_1d",
     "buy_count_30d",
     "buy_count_90d",
+    "sell_count_1d",
     "sell_count_30d",
     "sell_count_90d",
+    "notional_proxy_1d",
     "notional_proxy_30d",
     "notional_proxy_90d",
 )
 _QUIVER_INSIDER_TRADING_INTEGER_COLUMNS = frozenset(
     {
+        "buy_count_1d",
         "buy_count_30d",
         "buy_count_90d",
+        "sell_count_1d",
         "sell_count_30d",
         "sell_count_90d",
     }
@@ -457,15 +462,19 @@ _QUIVER_INSTITUTIONAL_HOLDING_CHANGES_INTEGER_COLUMNS = frozenset(
 _QUIVER_WALL_STREET_BETS_COLUMNS: tuple[str, ...] = (
     "as_of_date",
     "symbol",
+    "mentions_1d",
     "mentions_30d",
     "mentions_90d",
+    "active_symbol_count_1d",
     "active_days_30d",
     "active_days_90d",
 )
 _QUIVER_WALL_STREET_BETS_INTEGER_COLUMNS = frozenset(
     {
+        "mentions_1d",
         "mentions_30d",
         "mentions_90d",
+        "active_symbol_count_1d",
         "active_days_30d",
         "active_days_90d",
     }

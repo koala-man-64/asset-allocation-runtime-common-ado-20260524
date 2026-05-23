@@ -7,7 +7,14 @@ from typing import Any
 def normalize_ranking_schema_config_payload(value: Any) -> dict[str, Any]:
     payload = _ranking_schema_config_payload(value)
     payload.pop("regimeGate", None)
+    payload.pop("universeConfigName", None)
     return payload
+
+
+def extract_legacy_ranking_universe_config_name(value: Any) -> str | None:
+    payload = _ranking_schema_config_payload(value)
+    normalized = str(payload.get("universeConfigName") or "").strip()
+    return normalized or None
 
 
 def _ranking_schema_config_payload(value: Any) -> dict[str, Any]:

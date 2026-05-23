@@ -190,8 +190,10 @@ def test_quiver_wall_street_bets_sync_config_uses_daily_symbol_date_contract() -
             {
                 "as_of_date": [pd.Timestamp("2026-02-28")],
                 "symbol": ["tsla"],
+                "mentions_1d": [8],
                 "mentions_30d": [42],
                 "mentions_90d": [105],
+                "active_symbol_count_1d": [1],
                 "active_days_30d": [12],
                 "active_days_90d": [28],
             }
@@ -203,15 +205,49 @@ def test_quiver_wall_street_bets_sync_config_uses_daily_symbol_date_contract() -
     assert config.table == "gold.quiver_wall_street_bets_daily"
     assert row["as_of_date"] == date(2026, 2, 28)
     assert row["symbol"] == "TSLA"
+    assert int(row["mentions_1d"]) == 8
     assert int(row["mentions_30d"]) == 42
+    assert int(row["active_symbol_count_1d"]) == 1
     assert int(row["active_days_90d"]) == 28
+
+
+def test_quiver_insider_trading_sync_config_preserves_daily_activity_fields() -> None:
+    config = sync.get_sync_config("quiver-insider-trading")
+    prepared = sync._prepare_frame(  # type: ignore[attr-defined]
+        pd.DataFrame(
+            {
+                "as_of_date": [pd.Timestamp("2026-02-28")],
+                "symbol": ["nvda"],
+                "buy_count_1d": [2],
+                "buy_count_30d": [5],
+                "buy_count_90d": [8],
+                "sell_count_1d": [1],
+                "sell_count_30d": [3],
+                "sell_count_90d": [6],
+                "notional_proxy_1d": [12500.25],
+                "notional_proxy_30d": [28000.5],
+                "notional_proxy_90d": [56000.75],
+            }
+        ),
+        config=config,
+    )
+
+    row = prepared.iloc[0]
+    assert config.table == "gold.quiver_insider_trading_daily"
+    assert row["as_of_date"] == date(2026, 2, 28)
+    assert row["symbol"] == "NVDA"
+    assert int(row["buy_count_1d"]) == 2
+    assert int(row["sell_count_1d"]) == 1
+    assert float(row["notional_proxy_1d"]) == 12500.25
 
 
 def test_quiver_lookup_catalog_covers_serving_tables() -> None:
     columns = lookup_catalog.expected_gold_lookup_columns()["quiver_wall_street_bets_daily"]
 
+    assert "mentions_1d" in columns
     assert "mentions_30d" in columns
     assert "mentions_90d" in columns
+    assert "active_symbol_count_1d" in columns
     assert "active_days_30d" in columns
     assert "active_days_90d" in columns
 
