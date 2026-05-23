@@ -798,6 +798,7 @@ Future cleanup work should use this rule to decide whether to share more code or
 
 | Date | Decision | Impacted Sections | Review Status |
 | --- | --- | --- | --- |
+| 2026-05-23 | Advance `asset-allocation-contracts` to the exact `3.49.0` release in source so runtime-common packages against the current stable shared package version. | 6, 8, 11, 13 | Active |
 | 2026-05-21 | Advance `asset-allocation-contracts` to the exact `3.43.0` release for governed alternative-data universe fields and publish runtime-common as `3.21.0` for downstream adoption. | 6, 8, 11, 13 | Active |
 | 2026-05-15 | Advance `asset-allocation-contracts` to the exact `3.29.0` release for regime activation-gate contracts and publish runtime-common as `3.13.0` for downstream adoption. | 6, 8, 11, 13 | Active |
 | 2026-05-14 | Advance `asset-allocation-contracts` to the exact `3.26.0` release for symbol cleanup run-work review contracts and publish runtime-common as `3.11.0` for downstream adoption. | 6, 8, 11, 13 | Active |
