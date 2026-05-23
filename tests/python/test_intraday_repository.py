@@ -75,7 +75,7 @@ def test_intraday_worker_lifecycle_uses_contract_payloads() -> None:
         (
             "POST",
             "/api/internal/intraday-monitor/runs/run-1/complete",
-            '{"claimToken":"claim-1","symbolStatuses":[],"events":[],"refreshSymbols":["MSFT"]}',
+            '{"claimToken":"claim-1","symbolStatuses":[],"events":[],"refreshRequests":[{"domain":"market","symbols":["MSFT"]}],"refreshSymbols":["MSFT"]}',
         ),
         (
             "POST",
@@ -124,7 +124,10 @@ def test_intraday_refresh_lifecycle_uses_internal_routes() -> None:
     transport = _build_transport(handler)
     try:
         repo = IntradayRepository(transport=transport)
-        claim = repo.claim_refresh_batch(execution_name="intraday-refresh-job-1")
+        claim = repo.claim_refresh_batch(
+            execution_name="intraday-refresh-job-1",
+            domain="market",
+        )
         completed = repo.complete_refresh_batch("batch-1", claim_token="claim-1")
         failed = repo.fail_refresh_batch("batch-1", claim_token="claim-1", error="refresh failed")
     finally:
@@ -134,13 +137,52 @@ def test_intraday_refresh_lifecycle_uses_internal_routes() -> None:
     assert completed.batchId == "batch-1"
     assert failed.batchId == "batch-1"
     assert calls == [
-        ("POST", "/api/internal/intraday-refresh/claim", '{"executionName":"intraday-refresh-job-1"}'),
+        (
+            "POST",
+            "/api/internal/intraday-refresh/claim",
+            '{"executionName":"intraday-refresh-job-1","domain":"market"}',
+        ),
         ("POST", "/api/internal/intraday-refresh/batches/batch-1/complete", '{"claimToken":"claim-1"}'),
         (
             "POST",
             "/api/internal/intraday-refresh/batches/batch-1/fail",
             '{"claimToken":"claim-1","error":"refresh failed"}',
         ),
+    ]
+
+
+def test_intraday_monitor_complete_accepts_domain_refresh_requests() -> None:
+    calls: list[dict[str, object]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(json.loads(request.content.decode("utf-8")))
+        return httpx.Response(200, json=_run_payload())
+
+    transport = _build_transport(handler)
+    try:
+        repo = IntradayRepository(transport=transport)
+        repo.complete_monitor_run(
+            "run-1",
+            claim_token="claim-1",
+            refresh_requests=[
+                {"domain": "currency", "symbols": ["eurusd", "GBPUSD"]},
+                {"domain": "market", "symbols": ["aapl"]},
+            ],
+        )
+    finally:
+        transport.close()
+
+    assert calls == [
+        {
+            "claimToken": "claim-1",
+            "symbolStatuses": [],
+            "events": [],
+            "refreshRequests": [
+                {"domain": "currency", "symbols": ["EURUSD", "GBPUSD"]},
+                {"domain": "market", "symbols": ["AAPL"]},
+            ],
+            "refreshSymbols": ["AAPL"],
+        }
     ]
 
 

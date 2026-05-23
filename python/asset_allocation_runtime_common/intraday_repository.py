@@ -9,11 +9,13 @@ from asset_allocation_contracts.intraday import (
     IntradayMonitorEvent,
     IntradayMonitorFailRequest,
     IntradayMonitorRunSummary,
+    IntradayRefreshDomain,
     IntradayRefreshBatchSummary,
     IntradayRefreshClaimRequest,
     IntradayRefreshClaimResponse,
     IntradayRefreshCompleteRequest,
     IntradayRefreshFailRequest,
+    IntradayRefreshRequest,
     IntradaySymbolStatus,
     IntradayWatchlistDetail,
     IntradayWatchlistSymbolAppendRequest,
@@ -58,12 +60,19 @@ class IntradayRepository:
         claim_token: str,
         symbol_statuses: list[IntradaySymbolStatus] | None = None,
         events: list[IntradayMonitorEvent] | None = None,
+        refresh_requests: list[IntradayRefreshRequest | dict[str, Any]] | None = None,
         refresh_symbols: list[str] | None = None,
     ) -> IntradayMonitorRunSummary:
         request = IntradayMonitorCompleteRequest(
             claimToken=claim_token,
             symbolStatuses=symbol_statuses or [],
             events=events or [],
+            refreshRequests=[
+                item
+                if isinstance(item, IntradayRefreshRequest)
+                else IntradayRefreshRequest.model_validate(item)
+                for item in (refresh_requests or [])
+            ],
             refreshSymbols=refresh_symbols or [],
         )
         response = self.transport.request_json(
@@ -84,11 +93,19 @@ class IntradayRepository:
         )
         return _validate_object_response(response, IntradayMonitorRunSummary)
 
-    def claim_refresh_batch(self, *, execution_name: str | None = None) -> IntradayRefreshClaimResponse:
+    def claim_refresh_batch(
+        self,
+        *,
+        execution_name: str | None = None,
+        domain: IntradayRefreshDomain | str | None = None,
+    ) -> IntradayRefreshClaimResponse:
         response = self.transport.request_json(
             "POST",
             "/api/internal/intraday-refresh/claim",
-            json_body=IntradayRefreshClaimRequest(executionName=execution_name).model_dump(
+            json_body=IntradayRefreshClaimRequest(
+                executionName=execution_name,
+                domain=domain,
+            ).model_dump(
                 mode="json",
                 exclude_none=True,
             ),

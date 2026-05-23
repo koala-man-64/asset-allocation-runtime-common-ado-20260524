@@ -60,6 +60,7 @@ _CATALOG: dict[str, tuple[str, str, str, str]] = {
     "gold-price-target-job": ("data-pipeline", "price-target", "publish", "pipeline-chain"),
     "gold-quiver-data-job": ("data-pipeline", "quiver", "publish", "pipeline-chain"),
     "gold-regime-job": ("strategy-compute", "regime", "publish", "schedule"),
+    "intraday-currency-refresh-job": ("operational-support", "intraday-currency-refresh", "refresh", "schedule"),
     "intraday-market-refresh-job": ("operational-support", "intraday-refresh", "refresh", "schedule"),
     "intraday-monitor-job": ("operational-support", "intraday-monitor", "monitor", "schedule"),
     "intraday-on-demand-refresh-job": ("operational-support", "intraday-on-demand-refresh", "monitor", "schedule"),

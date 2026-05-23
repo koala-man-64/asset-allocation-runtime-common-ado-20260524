@@ -164,13 +164,14 @@ def test_catalog_includes_currency_intraday_medallion_jobs() -> None:
     assert expected_job_metadata("bronze-currency-intraday-job").jobKey == "currency-intraday"  # type: ignore[union-attr]
     assert expected_job_metadata("silver-currency-intraday-job").jobRole == "transform"  # type: ignore[union-attr]
     assert expected_job_metadata("gold-currency-intraday-job").jobRole == "publish"  # type: ignore[union-attr]
+    assert expected_job_metadata("intraday-currency-refresh-job").jobKey == "intraday-currency-refresh"  # type: ignore[union-attr]
 
     metadata = validate_job_metadata_tags(
-        "bronze-currency-intraday-job",
+        "intraday-currency-refresh-job",
         {
-            "job-category": "data-pipeline",
-            "job-key": "currency-intraday",
-            "job-role": "load",
+            "job-category": "operational-support",
+            "job-key": "intraday-currency-refresh",
+            "job-role": "refresh",
             "trigger-owner": "schedule",
         },
     )
