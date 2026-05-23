@@ -533,6 +533,24 @@ class GoldSyncResult:
 
 
 @dataclass(frozen=True)
+class GoldSyncShardState:
+    domain: str
+    layout_version: str
+    date_start: date
+    date_end: date
+    shard_key: str
+    source_commit: Optional[float]
+    status: str
+    row_count: int
+    symbol_count: int
+    deleted_rows: int
+    upserted_rows: int
+    source_manifest: Optional[str] = None
+    source_hash: Optional[str] = None
+    error: Optional[str] = None
+
+
+@dataclass(frozen=True)
 class GoldSyncFailureDetails:
     stage: str
     category: str
@@ -560,6 +578,23 @@ def sync_state_cache_entry(result: GoldSyncResult) -> dict[str, Any]:
         "min_observation_date": result.min_key,
         "max_observation_date": result.max_key,
         "error": result.error,
+    }
+
+
+def sync_shard_state_cache_entry(state: GoldSyncShardState) -> dict[str, Any]:
+    return {
+        "source_commit": state.source_commit,
+        "status": state.status,
+        "row_count": state.row_count,
+        "symbol_count": state.symbol_count,
+        "deleted_rows": state.deleted_rows,
+        "upserted_rows": state.upserted_rows,
+        "date_start": state.date_start,
+        "date_end": state.date_end,
+        "shard_key": state.shard_key,
+        "source_manifest": state.source_manifest,
+        "source_hash": state.source_hash,
+        "error": state.error,
     }
 
 
@@ -764,6 +799,191 @@ def load_domain_sync_state(dsn: Optional[str], *, domain: str) -> dict[str, dict
             "error": error,
         }
     return out
+
+
+def _coerce_sync_state_date(value: date | str, *, field_name: str) -> date:
+    if isinstance(value, date):
+        return value
+    text = str(value or "").strip()
+    try:
+        return date.fromisoformat(text)
+    except ValueError as exc:
+        raise ValueError(f"{field_name} must be an ISO date.") from exc
+
+
+def _normalize_sync_state_text(value: object, *, field_name: str) -> str:
+    text = str(value or "").strip()
+    if not text:
+        raise ValueError(f"{field_name} must be non-empty.")
+    return text
+
+
+def upsert_sync_shard_state(
+    dsn: Optional[str],
+    *,
+    domain: str,
+    layout_version: str,
+    date_start: date | str,
+    date_end: date | str,
+    shard_key: str,
+    source_commit: Optional[float],
+    status: str,
+    row_count: int,
+    symbol_count: int,
+    deleted_rows: int = 0,
+    upserted_rows: int = 0,
+    source_manifest: Optional[str] = None,
+    source_hash: Optional[str] = None,
+    error: Optional[str] = None,
+) -> Optional[GoldSyncShardState]:
+    if not dsn:
+        return None
+
+    clean_domain = _normalize_sync_state_text(domain, field_name="domain").lower().replace("_", "-")
+    clean_layout = _normalize_sync_state_text(layout_version, field_name="layout_version").lower()
+    clean_shard = _normalize_sync_state_text(shard_key, field_name="shard_key")
+    start = _coerce_sync_state_date(date_start, field_name="date_start")
+    end = _coerce_sync_state_date(date_end, field_name="date_end")
+    if start > end:
+        raise ValueError("date_start must be before or equal to date_end.")
+    clean_status = _normalize_sync_state_text(status, field_name="status").lower()
+    if clean_status not in {"pending", "running", "success", "failed", "retry_pending", "shadow"}:
+        raise ValueError(f"Unsupported sync shard status: {status!r}")
+    counts = {
+        "row_count": int(row_count),
+        "symbol_count": int(symbol_count),
+        "deleted_rows": int(deleted_rows),
+        "upserted_rows": int(upserted_rows),
+    }
+    if any(value < 0 for value in counts.values()):
+        raise ValueError("sync shard counts must be non-negative.")
+
+    state = GoldSyncShardState(
+        domain=clean_domain,
+        layout_version=clean_layout,
+        date_start=start,
+        date_end=end,
+        shard_key=clean_shard,
+        source_commit=source_commit,
+        status=clean_status,
+        row_count=counts["row_count"],
+        symbol_count=counts["symbol_count"],
+        deleted_rows=counts["deleted_rows"],
+        upserted_rows=counts["upserted_rows"],
+        source_manifest=source_manifest,
+        source_hash=source_hash,
+        error=error,
+    )
+
+    with connect(dsn) as conn:
+        with conn.cursor() as cur:
+            _upsert_sync_shard_state(cur, state=state)
+    return state
+
+
+def load_incomplete_sync_shard_state(
+    dsn: Optional[str],
+    *,
+    domain: str,
+    layout_version: Optional[str] = None,
+) -> list[dict[str, Any]]:
+    if not dsn:
+        return []
+
+    clean_domain = _normalize_sync_state_text(domain, field_name="domain").lower().replace("_", "-")
+    clean_layout = str(layout_version or "").strip().lower()
+    params: list[object] = [clean_domain]
+    layout_clause = ""
+    if clean_layout:
+        layout_clause = "AND layout_version = %s"
+        params.append(clean_layout)
+
+    with connect(dsn) as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                f"""
+                SELECT
+                    domain,
+                    layout_version,
+                    date_start,
+                    date_end,
+                    shard_key,
+                    source_commit,
+                    status,
+                    row_count,
+                    symbol_count,
+                    deleted_rows,
+                    upserted_rows,
+                    source_manifest,
+                    source_hash,
+                    synced_at,
+                    error
+                FROM core.gold_sync_shard_state
+                WHERE domain = %s
+                  {layout_clause}
+                  AND status <> 'success'
+                ORDER BY date_start, date_end, shard_key
+                """,
+                tuple(params),
+            )
+            rows = cur.fetchall()
+
+    return [
+        {
+            "domain": domain_value,
+            "layout_version": layout_value,
+            "date_start": start,
+            "date_end": end,
+            "shard_key": shard,
+            "source_commit": source_commit_value,
+            "status": status_value,
+            "row_count": rows_value,
+            "symbol_count": symbols_value,
+            "deleted_rows": deleted_value,
+            "upserted_rows": upserted_value,
+            "source_manifest": source_manifest_value,
+            "source_hash": source_hash_value,
+            "synced_at": synced_at_value,
+            "error": error_value,
+        }
+        for (
+            domain_value,
+            layout_value,
+            start,
+            end,
+            shard,
+            source_commit_value,
+            status_value,
+            rows_value,
+            symbols_value,
+            deleted_value,
+            upserted_value,
+            source_manifest_value,
+            source_hash_value,
+            synced_at_value,
+            error_value,
+        ) in rows
+    ]
+
+
+def validate_guarded_delete_scope(
+    *,
+    date_start: date | str | None,
+    date_end: date | str | None,
+    scope_symbols: Sequence[Any] = (),
+    shard_key: Optional[str] = None,
+) -> tuple[date, date]:
+    if date_start is None or date_end is None:
+        raise ValueError("Postgres delete scope requires date_start and date_end.")
+    start = _coerce_sync_state_date(date_start, field_name="date_start")
+    end = _coerce_sync_state_date(date_end, field_name="date_end")
+    if start > end:
+        raise ValueError("date_start must be before or equal to date_end.")
+    normalized_symbols = _normalize_symbols(scope_symbols)
+    clean_shard = str(shard_key or "").strip()
+    if not normalized_symbols and not clean_shard:
+        raise ValueError("Postgres delete scope requires scope_symbols or shard_key.")
+    return start, end
 
 
 def bucket_sync_is_current(
@@ -1325,6 +1545,58 @@ def _upsert_sync_state(
             min_key,
             max_key,
             error,
+        ),
+    )
+
+
+def _upsert_sync_shard_state(cur: Any, *, state: GoldSyncShardState) -> None:
+    cur.execute(
+        """
+        INSERT INTO core.gold_sync_shard_state (
+            domain,
+            layout_version,
+            date_start,
+            date_end,
+            shard_key,
+            source_commit,
+            source_manifest,
+            source_hash,
+            status,
+            row_count,
+            symbol_count,
+            deleted_rows,
+            upserted_rows,
+            synced_at,
+            error
+        )
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW(), %s)
+        ON CONFLICT (domain, layout_version, date_start, date_end, shard_key) DO UPDATE
+        SET source_commit = EXCLUDED.source_commit,
+            source_manifest = EXCLUDED.source_manifest,
+            source_hash = EXCLUDED.source_hash,
+            status = EXCLUDED.status,
+            row_count = EXCLUDED.row_count,
+            symbol_count = EXCLUDED.symbol_count,
+            deleted_rows = EXCLUDED.deleted_rows,
+            upserted_rows = EXCLUDED.upserted_rows,
+            synced_at = NOW(),
+            error = EXCLUDED.error
+        """,
+        (
+            state.domain,
+            state.layout_version,
+            state.date_start,
+            state.date_end,
+            state.shard_key,
+            state.source_commit,
+            state.source_manifest,
+            state.source_hash,
+            state.status,
+            state.row_count,
+            state.symbol_count,
+            state.deleted_rows,
+            state.upserted_rows,
+            state.error,
         ),
     )
 

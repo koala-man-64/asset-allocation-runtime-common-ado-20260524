@@ -229,3 +229,129 @@ def test_quiver_congress_holdings_sync_config_exists_for_future_postgres_cutover
         "active_days_30d",
         "active_days_90d",
     )
+
+
+class _FakeCursor:
+    def __init__(self, *, fetchall_rows=None) -> None:
+        self.fetchall_rows = list(fetchall_rows or [])
+        self.executed: list[tuple[str, object]] = []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        return None
+
+    def execute(self, sql: str, params=None) -> None:
+        self.executed.append((sql, params))
+
+    def fetchall(self):
+        return list(self.fetchall_rows)
+
+
+class _FakeConnection:
+    def __init__(self, cursor: _FakeCursor) -> None:
+        self._cursor = cursor
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        return None
+
+    def cursor(self) -> _FakeCursor:
+        return self._cursor
+
+
+def test_upsert_sync_shard_state_writes_date_range_and_shard_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    cursor = _FakeCursor()
+    monkeypatch.setattr(sync, "connect", lambda _dsn: _FakeConnection(cursor))
+
+    state = sync.upsert_sync_shard_state(
+        "postgresql://test",
+        domain="market",
+        layout_version="symbol_hash_shard_v1",
+        date_start="2026-05-01",
+        date_end="2026-05-21",
+        shard_key="symbol_hash_07",
+        source_commit=123.0,
+        status="shadow",
+        row_count=100,
+        symbol_count=12,
+        deleted_rows=1,
+        upserted_rows=99,
+        source_manifest="system/market-layouts/gold/symbol_hash_shard_v1/manifest.json",
+        source_hash="abc123",
+    )
+
+    assert state is not None
+    assert state.date_start == date(2026, 5, 1)
+    assert state.date_end == date(2026, 5, 21)
+    assert state.shard_key == "symbol_hash_07"
+    sql, params = cursor.executed[0]
+    assert "INSERT INTO core.gold_sync_shard_state" in sql
+    assert "ON CONFLICT (domain, layout_version, date_start, date_end, shard_key)" in sql
+    assert params[:5] == (
+        "market",
+        "symbol_hash_shard_v1",
+        date(2026, 5, 1),
+        date(2026, 5, 21),
+        "symbol_hash_07",
+    )
+
+
+def test_load_incomplete_sync_shard_state_returns_non_success_rows(monkeypatch: pytest.MonkeyPatch) -> None:
+    cursor = _FakeCursor(
+        fetchall_rows=[
+            (
+                "market",
+                "symbol_hash_shard_v1",
+                date(2026, 5, 1),
+                date(2026, 5, 21),
+                "symbol_hash_07",
+                123.0,
+                "retry_pending",
+                100,
+                12,
+                1,
+                99,
+                "manifest.json",
+                "abc123",
+                "2026-05-22T00:00:00Z",
+                "timeout",
+            )
+        ]
+    )
+    monkeypatch.setattr(sync, "connect", lambda _dsn: _FakeConnection(cursor))
+
+    rows = sync.load_incomplete_sync_shard_state(
+        "postgresql://test",
+        domain="market",
+        layout_version="symbol_hash_shard_v1",
+    )
+
+    assert rows[0]["status"] == "retry_pending"
+    assert rows[0]["shard_key"] == "symbol_hash_07"
+    sql, params = cursor.executed[0]
+    assert "FROM core.gold_sync_shard_state" in sql
+    assert "status <> 'success'" in sql
+    assert params == ("market", "symbol_hash_shard_v1")
+
+
+def test_validate_guarded_delete_scope_requires_date_and_symbol_or_shard() -> None:
+    assert sync.validate_guarded_delete_scope(
+        date_start="2026-05-01",
+        date_end="2026-05-21",
+        scope_symbols=["aapl"],
+    ) == (date(2026, 5, 1), date(2026, 5, 21))
+    assert sync.validate_guarded_delete_scope(
+        date_start="2026-05-01",
+        date_end="2026-05-21",
+        shard_key="symbol_hash_07",
+    ) == (date(2026, 5, 1), date(2026, 5, 21))
+
+    with pytest.raises(ValueError, match="date_start and date_end"):
+        sync.validate_guarded_delete_scope(date_start=None, date_end="2026-05-21", scope_symbols=["AAPL"])
+
+    with pytest.raises(ValueError, match="scope_symbols or shard_key"):
+        sync.validate_guarded_delete_scope(date_start="2026-05-01", date_end="2026-05-21")
