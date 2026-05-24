@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import json
 
+import pytest
+from pydantic import ValidationError
+
 from asset_allocation_runtime_common import backtest_results
 
 
@@ -288,6 +291,20 @@ def test_persist_backtest_results_writes_all_tables_and_marks_run_ready(monkeypa
             "policy_event_count": 1,
             "requested_residual_cash_weight": 0.0,
             "executed_residual_cash_weight": 0.15,
+            "benchmarkAttribution": {
+                "benchmarkSymbol": "SPY",
+                "attributionMethod": "simple_total_return",
+                "dataQualityStatus": "complete",
+                "strategyTotalReturn": 0.12,
+                "benchmarkTotalReturn": 0.08,
+                "excessTotalReturn": 0.04,
+                "strategyAnnualizedReturn": 0.3,
+                "benchmarkAnnualizedReturn": 0.2,
+                "excessAnnualizedReturn": 0.1,
+                "startTs": "2026-03-03T14:30:00+00:00",
+                "endTs": "2026-03-03T14:35:00+00:00",
+                "observationCount": 2,
+            },
         },
         timeseries_rows=timeseries_rows,
         rolling_metric_rows=rolling_rows,
@@ -299,7 +316,7 @@ def test_persist_backtest_results_writes_all_tables_and_marks_run_ready(monkeypa
         data_quality_event_rows=data_quality_event_rows,
     )
 
-    assert backtest_results.BACKTEST_RESULTS_SCHEMA_VERSION == 8
+    assert backtest_results.BACKTEST_RESULTS_SCHEMA_VERSION == 9
     assert timeseries_rows.iterations == 1
     assert rolling_rows.iterations == 1
     assert trade_rows.iterations == 1
@@ -351,7 +368,7 @@ def test_persist_backtest_results_writes_all_tables_and_marks_run_ready(monkeypa
     ]
     assert json.loads(data_quality_event_row[-1]) == {"available_at": "2026-03-03T14:37:00+00:00"}
     summary_insert = next(params for sql, params in cursor.executed if "INSERT INTO core.backtest_run_summary" in sql)
-    assert summary_insert[-8:] == [
+    assert summary_insert[-9:-1] == [
         "strict_passed",
         "simple_bps",
         "not_tca_grade",
@@ -361,6 +378,20 @@ def test_persist_backtest_results_writes_all_tables_and_marks_run_ready(monkeypa
         0.0,
         0.15,
     ]
+    assert json.loads(summary_insert[-1]) == {
+        "attributionMethod": "simple_total_return",
+        "benchmarkAnnualizedReturn": 0.2,
+        "benchmarkSymbol": "SPY",
+        "benchmarkTotalReturn": 0.08,
+        "dataQualityStatus": "complete",
+        "endTs": "2026-03-03T14:35:00Z",
+        "excessAnnualizedReturn": 0.1,
+        "excessTotalReturn": 0.04,
+        "observationCount": 2,
+        "startTs": "2026-03-03T14:30:00Z",
+        "strategyAnnualizedReturn": 0.3,
+        "strategyTotalReturn": 0.12,
+    }
     delete_tables = [
         " ".join(sql.split()).split("DELETE FROM ", 1)[1].split(" WHERE ", 1)[0]
         for sql, _ in cursor.executed
@@ -368,3 +399,38 @@ def test_persist_backtest_results_writes_all_tables_and_marks_run_ready(monkeypa
     ]
     assert delete_tables[:2] == ["core.backtest_data_quality_events", "core.backtest_policy_events"]
     assert any("UPDATE core.runs" in sql for sql, _ in cursor.executed)
+
+
+def test_persist_backtest_results_rejects_invalid_benchmark_attribution(monkeypatch) -> None:
+    cursor = _FakeCursor()
+    monkeypatch.setattr(backtest_results, "connect", lambda _dsn: _FakeConnection(cursor))
+
+    with pytest.raises(ValidationError):
+        backtest_results.persist_backtest_results(
+            "postgresql://test",
+            run_id="run-123",
+            summary={
+                "total_return": 0.12,
+                "benchmarkAttribution": {
+                    "benchmarkSymbol": "SPY",
+                    "attributionMethod": "simple_total_return",
+                    "dataQualityStatus": "complete",
+                    "strategyTotalReturn": 0.12,
+                    "benchmarkTotalReturn": 0.08,
+                    "excessTotalReturn": 0.04,
+                    "startTs": "2026-03-03T14:30:00+00:00",
+                    "endTs": "2026-03-03T14:35:00+00:00",
+                    "observationCount": 0,
+                },
+            },
+            timeseries_rows=[],
+            rolling_metric_rows=[],
+            trade_rows=[],
+            closed_position_rows=[],
+            selection_trace_rows=[],
+            regime_trace_rows=[],
+            policy_event_rows=[],
+            data_quality_event_rows=[],
+        )
+
+    assert "INSERT INTO core.backtest_run_summary" not in " ".join(sql for sql, _ in cursor.executed)

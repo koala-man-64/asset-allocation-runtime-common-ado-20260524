@@ -3,10 +3,12 @@ from __future__ import annotations
 import json
 from typing import Any, Callable, Iterable, Sequence
 
+from asset_allocation_contracts.backtest import BacktestBenchmarkAttribution
+
 from asset_allocation_runtime_common.postgres import connect, copy_rows
 
 
-BACKTEST_RESULTS_SCHEMA_VERSION = 8
+BACKTEST_RESULTS_SCHEMA_VERSION = 9
 
 _SUMMARY_COLUMNS = [
     "run_id",
@@ -48,6 +50,7 @@ _SUMMARY_COLUMNS = [
     "policy_event_count",
     "requested_residual_cash_weight",
     "executed_residual_cash_weight",
+    "benchmark_attribution_json",
 ]
 _TIMESERIES_COLUMNS = [
     "run_id",
@@ -180,6 +183,13 @@ def _coalesce_value(row: dict[str, Any], *keys: str) -> Any:
     return None
 
 
+def _serialize_json_object(value: Any) -> str | None:
+    if value is None:
+        return None
+    attribution = BacktestBenchmarkAttribution.model_validate(value)
+    return json.dumps(attribution.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+
+
 def _build_summary_row(run_id: str, summary: dict[str, Any]) -> list[Any]:
     return [
         run_id,
@@ -221,6 +231,7 @@ def _build_summary_row(run_id: str, summary: dict[str, Any]) -> list[Any]:
         summary.get("policy_event_count"),
         summary.get("requested_residual_cash_weight"),
         summary.get("executed_residual_cash_weight"),
+        _serialize_json_object(summary.get("benchmarkAttribution")),
     ]
 
 
@@ -437,6 +448,7 @@ def persist_backtest_results(
     data_quality_event_rows: Iterable[dict[str, Any]] | None = None,
     results_schema_version: int = BACKTEST_RESULTS_SCHEMA_VERSION,
 ) -> None:
+    summary_row = _build_summary_row(run_id, summary)
     with connect(dsn) as conn:
         with conn.cursor() as cur:
             _validate_run_exists(cur, run_id)
@@ -482,11 +494,12 @@ def persist_backtest_results(
                     data_quality_event_count,
                     policy_event_count,
                     requested_residual_cash_weight,
-                    executed_residual_cash_weight
+                    executed_residual_cash_weight,
+                    benchmark_attribution_json
                 )
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
-                _build_summary_row(run_id, summary),
+                summary_row,
             )
             _copy_dataset(
                 cur,
