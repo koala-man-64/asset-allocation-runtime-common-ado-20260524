@@ -225,3 +225,36 @@ def test_intraday_watchlist_append_uses_new_3_7_contract_surface() -> None:
     assert result.addedSymbols == ["MSFT"]
     assert result.alreadyPresentSymbols == ["AAPL"]
     assert result.runSkippedReason == "queue_run_disabled"
+
+
+def test_intraday_watchlist_symbol_removal_uses_query_params_and_detail_response() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.method == "DELETE"
+        assert request.url.path == "/api/intraday/watchlists/watch-1/symbols"
+        assert request.url.params.multi_items() == [
+            ("symbol", "AAPL"),
+            ("symbol", "MSFT"),
+            ("reason", "operator remove"),
+        ]
+        return httpx.Response(
+            200,
+            json={
+                **_watchlist_payload(),
+                "symbolCount": 1,
+                "symbols": ["NVDA"],
+            },
+        )
+
+    transport = _build_transport(handler)
+    try:
+        repo = IntradayRepository(transport=transport)
+        result = repo.remove_watchlist_symbols(
+            "watch-1",
+            symbols=["AAPL", "MSFT"],
+            reason="operator remove",
+        )
+    finally:
+        transport.close()
+
+    assert result.symbolCount == 1
+    assert result.symbols == ["NVDA"]

@@ -221,3 +221,20 @@ class IntradayRepository:
             json_body=request.model_dump(mode="json", exclude_none=True),
         )
         return _validate_object_response(response, IntradayWatchlistSymbolAppendResponse)
+
+    def remove_watchlist_symbols(
+        self,
+        watchlist_id: str,
+        *,
+        symbols: list[str],
+        reason: str | None = None,
+    ) -> IntradayWatchlistDetail:
+        params: dict[str, Any] = {"symbol": symbols}
+        if reason is not None:
+            params["reason"] = reason
+        response = self.transport.request_json(
+            "DELETE",
+            f"/api/intraday/watchlists/{watchlist_id}/symbols",
+            params=params,
+        )
+        return _validate_object_response(response, IntradayWatchlistDetail)
